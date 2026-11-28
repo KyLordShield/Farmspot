@@ -69,7 +69,7 @@ class AdminMfa
         return '';
     }
 
-    public function deliverCode(User $user, AdminSignInCode $notification): void
+    public function deliverCode(User $user, AdminSignInCode|\App\Notifications\EmailChangeMail $notification): void
     {
         $apiKey = config('services.brevo.admin_mail_key');
         $from = config('services.brevo.admin_mail_from');

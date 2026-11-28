@@ -1,0 +1,165 @@
+{
+  "test_images": 358,
+  "previous": {
+    "cabbage_fresh": {
+      "precision": 1.0,
+      "recall": 0.9,
+      "f1-score": 0.9473684210526315,
+      "support": 30.0
+    },
+    "cabbage_rotten": {
+      "precision": 0.8148148148148148,
+      "recall": 0.9166666666666666,
+      "f1-score": 0.8627450980392157,
+      "support": 24.0
+    },
+    "chili_ripe": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 75.0
+    },
+    "chili_rotten": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 13.0
+    },
+    "chili_unripe": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 38.0
+    },
+    "lettuce_fresh": {
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1-score": 0.6666666666666666,
+      "support": 2.0
+    },
+    "lettuce_visibly_degraded": {
+      "precision": 0.5,
+      "recall": 0.6,
+      "f1-score": 0.5454545454545454,
+      "support": 5.0
+    },
+    "tomato_half_ripe": {
+      "precision": 0.726027397260274,
+      "recall": 0.803030303030303,
+      "f1-score": 0.762589928057554,
+      "support": 66.0
+    },
+    "tomato_ripe": {
+      "precision": 0.7931034482758621,
+      "recall": 0.8846153846153846,
+      "f1-score": 0.8363636363636363,
+      "support": 52.0
+    },
+    "tomato_rotten": {
+      "precision": 1.0,
+      "recall": 0.6923076923076923,
+      "f1-score": 0.8181818181818182,
+      "support": 13.0
+    },
+    "tomato_unripe": {
+      "precision": 0.8387096774193549,
+      "recall": 0.65,
+      "f1-score": 0.7323943661971831,
+      "support": 40.0
+    },
+    "accuracy": 0.8743016759776536,
+    "macro avg": {
+      "precision": 0.8793323034336641,
+      "recall": 0.8133290951472769,
+      "f1-score": 0.8337967709102956,
+      "support": 358.0
+    },
+    "weighted avg": {
+      "precision": 0.8820199167090856,
+      "recall": 0.8743016759776536,
+      "f1-score": 0.8741383342795664,
+      "support": 358.0
+    }
+  },
+  "retrained": {
+    "cabbage_fresh": {
+      "precision": 0.967741935483871,
+      "recall": 1.0,
+      "f1-score": 0.9836065573770492,
+      "support": 30.0
+    },
+    "cabbage_rotten": {
+      "precision": 0.9166666666666666,
+      "recall": 0.9166666666666666,
+      "f1-score": 0.9166666666666666,
+      "support": 24.0
+    },
+    "chili_ripe": {
+      "precision": 0.9868421052631579,
+      "recall": 1.0,
+      "f1-score": 0.9933774834437086,
+      "support": 75.0
+    },
+    "chili_rotten": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 13.0
+    },
+    "chili_unripe": {
+      "precision": 1.0,
+      "recall": 0.9736842105263158,
+      "f1-score": 0.9866666666666667,
+      "support": 38.0
+    },
+    "lettuce_fresh": {
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1-score": 0.6666666666666666,
+      "support": 2.0
+    },
+    "lettuce_visibly_degraded": {
+      "precision": 0.8,
+      "recall": 0.8,
+      "f1-score": 0.8,
+      "support": 5.0
+    },
+    "tomato_half_ripe": {
+      "precision": 0.6984126984126984,
+      "recall": 0.6666666666666666,
+      "f1-score": 0.6821705426356589,
+      "support": 66.0
+    },
+    "tomato_ripe": {
+      "precision": 0.7142857142857143,
+      "recall": 0.8653846153846154,
+      "f1-score": 0.782608695652174,
+      "support": 52.0
+    },
+    "tomato_rotten": {
+      "precision": 1.0,
+      "recall": 0.6923076923076923,
+      "f1-score": 0.8181818181818182,
+      "support": 13.0
+    },
+    "tomato_unripe": {
+      "precision": 0.7777777777777778,
+      "recall": 0.7,
+      "f1-score": 0.7368421052631579,
+      "support": 40.0
+    },
+    "accuracy": 0.8603351955307262,
+    "macro avg": {
+      "precision": 0.8965206270808987,
+      "recall": 0.8286099865047233,
+      "f1-score": 0.8515261093230514,
+      "support": 358.0
+    },
+    "weighted avg": {
+      "precision": 0.8642307885711153,
+      "recall": 0.8603351955307262,
+      "f1-score": 0.8594053924050635,
+      "support": 358.0
+    }
+  }
+}

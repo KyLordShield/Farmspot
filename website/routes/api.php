@@ -172,6 +172,10 @@ Route::post('/reports', [ReportController::class, 'store'])->middleware('throttl
         return $request->user();
     });
     Route::patch('/user', [UserController::class, 'update']);
+    Route::post('/user/email/code', [\App\Http\Controllers\EmailChangeController::class, 'send'])
+        ->middleware('throttle:5,1,email-change-send');
+    Route::post('/user/email/confirm', [\App\Http\Controllers\EmailChangeController::class, 'confirm'])
+        ->middleware('throttle:10,1,email-change-confirm');
     Route::post('/user/photo', [UserController::class, 'uploadPhoto']);
     Route::get('/user/stats', [UserStatsController::class, 'show']);
 });

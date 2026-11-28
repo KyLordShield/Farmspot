@@ -2,6 +2,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:farmspot_app/services/document_text_check.dart';
 
 void main() {
+  test('permit screening checks the name and the expiry in Manila', () {
+    final now = DateTime.utc(2026, 11, 28, 16);
+    String? check(String text) =>
+        DocumentTextCheck.permitError('Juan Dela Cruz', text, now: now);
+    const permit =
+        'KATIBAYAN NG PAGPAPAREHISTRO NG SAKAHAN BARANGAY CRUZ, JUAN DELA';
+    expect(check('$permit Valid until November 29, 2026'), isNull);
+    expect(check('$permit MAY BISA HANGGANG 29/11/2026'), isNull);
+    expect(check('$permit Valid until 2026-11-28'), contains('expired'));
+    expect(check('$permit Issued 2026-11-29'), contains('expiry date'));
+    expect(check('$permit Expires 2026-02-30'), contains('expiry date'));
+    expect(
+      check(
+        'Farm permit owner Juan Reyes signed by Dela Cruz Expires 2099-12-31',
+      ),
+      contains('does not match'),
+    );
+  });
+
+  test(
+    'permits need a supported title and school certificates are rejected',
+    () {
+      final now = DateTime.utc(2026, 11, 29);
+      String? check(String title) => DocumentTextCheck.permitError(
+        'Juan Dela Cruz',
+        '$title NAME Juan Dela Cruz Valid until 2099-12-31',
+        now: now,
+      );
+      expect(check('Mayor’s Permit'), isNull);
+      expect(check('Barangay Business Clearance'), isNull);
+      expect(check('DTI Certificate of Business Name Registration'), isNull);
+      for (final title in [
+        'School Certificate',
+        'Certificate of Good Moral Character',
+        'Certificate of Enrollment mentioning Business Permit',
+        'DOLE Certificate',
+        'DTI Certificate',
+      ]) {
+        expect(check(title), contains('supported business or farm permit'));
+      }
+    },
+  );
+
   test('random photos and isolated ID text do not qualify', () {
     for (final text in [
       '',

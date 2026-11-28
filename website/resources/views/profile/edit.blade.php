@@ -31,14 +31,44 @@
                         @error('phone')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         <div class="form-text">11 digits, starting with 09.</div>
                     </div>
-                    <div class="col-12">
-                        <label for="profile-email" class="form-label">Registered email</label>
-                        <input id="profile-email" name="email" type="email" class="form-control @error('email') is-invalid @enderror" value="{{ $user->USR_EMAIL }}" readonly>
-                        <div class="form-text">Used for sign-in and security verification.</div>
-                        @error('email')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    </div>
                 </div>
                 <button class="btn btn-farm" type="submit">Save profile</button>
+            </form>
+        </div>
+    </section>
+
+    <section class="panel form-card">
+        <div class="panel-header"><h2 class="panel-title">Change email</h2></div>
+        <div class="panel-body">
+            <p class="text-muted">Confirm your current password and verify a code sent to your new email. You can do this even if you’ve lost access to your old inbox.</p>
+            @if(session('status') === 'email-changed')
+                <div class="alert alert-success" role="status">Email updated. Use your new email the next time you sign in.</div>
+            @endif
+            @if(session('pending_profile_email'))
+                <form action="{{ route('profile.email.confirm') }}" method="POST" class="mb-4" data-auto-spinner>
+                    @csrf
+                    <p>Enter the code sent to <strong>{{ session('pending_profile_email') }}</strong>. The code expires after 10 minutes.</p>
+                    <label for="email-change-code" class="form-label">6-digit verification code</label>
+                    <input id="email-change-code" name="email_code" class="form-control @error('email_code') is-invalid @enderror" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+                    @error('email_code')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    <button class="btn btn-farm mt-3" type="submit">Verify and change email</button>
+                </form>
+            @endif
+            <form action="{{ route('profile.email.send') }}" method="POST" data-auto-spinner>
+                @csrf
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label for="new-profile-email" class="form-label">Email</label>
+                        <input id="new-profile-email" name="new_email" type="email" class="form-control @error('new_email') is-invalid @enderror" value="{{ old('new_email', session('pending_profile_email', $user->USR_EMAIL)) }}" autocomplete="email" maxlength="200" required>
+                        @error('new_email')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-6">
+                        <label for="email-change-password" class="form-label">Current password</label>
+                        <input id="email-change-password" name="current_password" type="password" class="form-control @error('current_password') is-invalid @enderror" autocomplete="current-password" required>
+                        @error('current_password')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                </div>
+                <button class="btn btn-farm" type="submit">{{ session('pending_profile_email') ? 'Send a new code' : 'Send verification code' }}</button>
             </form>
         </div>
     </section>

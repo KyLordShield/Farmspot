@@ -104,6 +104,10 @@ Route::middleware(['auth', 'admin', 'admin.mfa', \App\Http\Middleware\RecordAdmi
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::post('/profile/email/code', [\App\Http\Controllers\EmailChangeController::class, 'send'])
+        ->middleware('throttle:5,1,email-change-send')->name('profile.email.send');
+    Route::post('/profile/email/confirm', [\App\Http\Controllers\EmailChangeController::class, 'confirm'])
+        ->middleware('throttle:10,1,email-change-confirm')->name('profile.email.confirm');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 

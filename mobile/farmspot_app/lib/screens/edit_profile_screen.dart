@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../theme.dart';
 import '../services/auth_service.dart';
 import '../widgets/address_area_picker.dart';
+import 'change_email_screen.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final String firstName;
@@ -37,6 +38,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _firstNameCtrl;
   late final TextEditingController _mobileCtrl;
   late final TextEditingController _emailCtrl;
+  late String _verifiedEmail;
   late final TextEditingController _addressCtrl;
 
   // Newly-picked photo (previewed locally, uploaded on Save). Bytes are read
@@ -58,6 +60,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _firstNameCtrl = TextEditingController(text: widget.firstName);
     _mobileCtrl = TextEditingController(text: widget.phone);
     _emailCtrl = TextEditingController(text: widget.email);
+    _verifiedEmail = widget.email;
     _addressCtrl = TextEditingController(text: widget.address);
   }
 
@@ -107,6 +110,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     });
   }
 
+  Future<bool> _changeEmail() async {
+    final draft = _emailCtrl.text.trim();
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ChangeEmailScreen(
+          initialEmail: draft == _verifiedEmail ? '' : draft,
+        ),
+      ),
+    );
+    if (!mounted || email == null) return false;
+    _verifiedEmail = email;
+    _emailCtrl.text = email;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Email updated. Use it the next time you sign in.'),
+      ),
+    );
+    return true;
+  }
+
   Future<void> _save() async {
     if (_isSaving) return;
 
@@ -136,12 +159,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       }
     }
 
-    // Nothing changed (and nothing to upload) — just close, nothing to save.
+    final emailChanged = _emailCtrl.text.trim() != _verifiedEmail;
+    if (emailChanged && !await _changeEmail()) return;
+    if (!mounted) return;
+
+    // A verified email change is already saved by the verification flow.
     if (!nameChanged &&
         !mobileChanged &&
         !addressChanged &&
         _newPhoto == null) {
-      Navigator.of(context).pop(false);
+      Navigator.of(context).pop(emailChanged);
       return;
     }
 
@@ -291,7 +318,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          _field('Email', _emailCtrl, readOnly: true),
+          _field('Email', _emailCtrl, keyboardType: TextInputType.emailAddress),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _isSaving ? null : _changeEmail,
+              child: const Text('Verify new email'),
+            ),
+          ),
           const SizedBox(height: 14),
           _field(
             'mobile number',
@@ -389,7 +423,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     TextEditingController controller, {
     TextInputType? keyboardType,
     int? maxLength,
-    bool readOnly = false,
     List<TextInputFormatter>? inputFormatters,
     String? errorText,
     ValueChanged<String>? onChanged,
@@ -409,14 +442,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             }) => null,
       focusNode: focusNode,
       keyboardType: keyboardType,
-      readOnly: readOnly,
       inputFormatters: inputFormatters,
       onChanged: onChanged,
       decoration: InputDecoration(
         labelText: label,
         errorText: errorText,
         errorMaxLines: 3,
-        suffixIcon: readOnly ? const Icon(Icons.lock_outline, size: 18) : null,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: 12,

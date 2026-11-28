@@ -62,20 +62,33 @@ class PasswordResetController extends Controller
 
         $code = $this->generateCode();
 
-        // One live code per user, enforced by USR_ID being the primary key.
-        // updateOrCreate overwrites any previous code, which is what we want on
-        // a "resend" and also means an old code dies as soon as a new one is
-        // requested.
-        PasswordResetCode::updateOrCreate(
-            ['USR_ID' => $user->USR_ID],
-            [
-                'RSTC_CODE_HASH' => Hash::make($code),
-                'RSTC_EXPIRES_AT' => now()->addMinutes(PasswordResetCode::expiryMinutes()),
-                'RSTC_ATTEMPTS' => 0,
-                'RSTC_CONSUMED_AT' => null,
-                'RSTC_CREATED_AT' => now(),
-            ]
-        );
+        $issued = DB::transaction(function () use ($user, $code) {
+            $current = User::whereKey($user->getKey())->lockForUpdate()->first();
+            if ($current?->USR_EMAIL !== $user->USR_EMAIL) {
+                return false;
+            }
+
+            // One live code per user, enforced by USR_ID being the primary key.
+            // updateOrCreate overwrites any previous code, which is what we want on
+            // a "resend" and also means an old code dies as soon as a new one is
+            // requested.
+            PasswordResetCode::updateOrCreate(
+                ['USR_ID' => $user->USR_ID],
+                [
+                    'RSTC_CODE_HASH' => Hash::make($code),
+                    'RSTC_EXPIRES_AT' => now()->addMinutes(PasswordResetCode::expiryMinutes()),
+                    'RSTC_ATTEMPTS' => 0,
+                    'RSTC_CONSUMED_AT' => null,
+                    'RSTC_CREATED_AT' => now(),
+                ]
+            );
+
+            return true;
+        }, 3);
+
+        if (! $issued) {
+            return $this->genericSuccess();
+        }
 
         try {
             Notification::send($user, new PasswordResetCodeSent(
@@ -121,61 +134,63 @@ class PasswordResetController extends Controller
         // Strip the display space before comparing.
         $code = preg_replace('/\s+/', '', $request->input('code'));
 
-        $user = User::where('USR_EMAIL', $request->input('email'))->first();
+        return DB::transaction(function () use ($request, $code) {
+            $user = User::where('USR_EMAIL', $request->input('email'))->lockForUpdate()->first();
 
-        if (! $user) {
-            return $this->fail('That reset code is not valid.', 422);
-        }
+            if (! $user || $user->USR_ROLE !== 'GENERAL_USER' || $user->USR_STATUS !== 'ACTIVE') {
+                return $this->fail('That reset code is not valid.', 422);
+            }
 
-        $record = PasswordResetCode::find($user->USR_ID);
+            $record = PasswordResetCode::find($user->USR_ID);
 
-        if (! $record) {
-            return $this->fail('That reset code is not valid.', 422);
-        }
+            if (! $record) {
+                return $this->fail('That reset code is not valid.', 422);
+            }
 
-        $state = $record->usability();
+            $state = $record->usability();
 
-        if ($state === 'expired') {
-            return $this->fail('That code has expired. Request a new one.', 422);
-        }
+            if ($state === 'expired') {
+                return $this->fail('That code has expired. Request a new one.', 422);
+            }
 
-        if ($state === 'used') {
-            return $this->fail('That code has already been used. Request a new one.', 422);
-        }
+            if ($state === 'used') {
+                return $this->fail('That code has already been used. Request a new one.', 422);
+            }
 
-        if ($state === 'locked') {
-            return $this->fail('Too many incorrect attempts. Request a new code.', 422);
-        }
+            if ($state === 'locked') {
+                return $this->fail('Too many incorrect attempts. Request a new code.', 422);
+            }
 
-        if (! $record->attempt($code)) {
-            $left = max(0, PasswordResetCode::maxAttempts() - $record->fresh()->RSTC_ATTEMPTS);
+            if (! $record->attempt($code)) {
+                $left = max(0, PasswordResetCode::maxAttempts() - $record->fresh()->RSTC_ATTEMPTS);
 
-            return $this->fail(
-                $left > 0
-                    ? "That code is not correct. {$left} attempt(s) left."
-                    : 'That code is not correct. Request a new code.',
-                422
-            );
-        }
+                return $this->fail(
+                    $left > 0
+                        ? "That code is not correct. {$left} attempt(s) left."
+                        : 'That code is not correct. Request a new code.',
+                    422
+                );
+            }
 
-        $user->forceFill([
-            'USR_PASSWORD' => Hash::make($request->input('password')),
-        ])->save();
+            $user->forceFill([
+                'USR_PASSWORD' => Hash::make($request->input('password')),
+            ])->save();
 
-        // Burn the code before anything else, so a concurrent second request
-        // cannot also get through.
-        $record->forceFill(['RSTC_CONSUMED_AT' => now()])->save();
+            // Burn the code before anything else, so a concurrent second request
+            // cannot also get through.
+            $record->forceFill(['RSTC_CONSUMED_AT' => now()])->save();
 
-        // Kill every issued token. The app keeps its bearer token in
-        // SharedPreferences, so if the reset was prompted by a lost or stolen
-        // phone, the old token must stop working or the attacker simply stays
-        // logged in. The user will have to log in again on every device, which
-        // is the correct outcome and the whole point.
-        $this->revokeAllTokens($user);
+            // Kill every issued token. The app keeps its bearer token in
+            // SharedPreferences, so if the reset was prompted by a lost or stolen
+            // phone, the old token must stop working or the attacker simply stays
+            // logged in. The user will have to log in again on every device, which
+            // is the correct outcome and the whole point.
+            $this->revokeAllTokens($user);
 
-        return response()->json([
-            'message' => 'Your password has been changed. Please log in again.',
-        ]);
+            return response()->json([
+                'message' => 'Your password has been changed. Please log in again.',
+            ]);
+        }, 3);
     }
 
     /**

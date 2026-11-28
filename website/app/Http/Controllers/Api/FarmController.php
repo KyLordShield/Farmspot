@@ -13,6 +13,7 @@ use App\Models\ListingReview;
 use App\Support\CloudinaryImage;
 use App\Support\DocumentNameMatcher;
 use App\Support\InputLimits;
+use App\Support\PermitTextCheck;
 use App\Support\PhotoLimits;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -102,11 +103,9 @@ class FarmController extends Controller
                 'mimes:jpg,jpeg,png,pdf',
                 'max:5120',
             ],
-            // OCR name texts are required for the first farm so the backend can verify
-            // names server-side and cannot be bypassed by omitting the field.
-            // Subsequent farms inherit their documents, so the texts are not sent.
+            // The app submits OCR text with the documents. Later farms can inherit them.
             'verification_document_text' => [$isFirstFarm ? 'required' : 'nullable', 'string', 'max:20000'],
-            'farm_certificate_text' => [$isFirstFarm ? 'required' : 'nullable', 'string', 'max:20000'],
+            'farm_certificate_text' => [$isFirstFarm ? 'required' : 'required_with:farm_certificate', 'nullable', 'string', 'max:20000'],
         ], InputLimits::messages());
 
         $sellerName = (string) ($request->user()->USR_NAME ?? '');
@@ -114,8 +113,11 @@ class FarmController extends Controller
         if (! empty($validated['verification_document_text']) && ! DocumentNameMatcher::matches($sellerName, $validated['verification_document_text'])) {
             $ocrErrors['verification_document'] = ['The ID name must match your seller full name.'];
         }
-        if (! empty($validated['farm_certificate_text']) && ! DocumentNameMatcher::matches($sellerName, $validated['farm_certificate_text'])) {
-            $ocrErrors['farm_certificate'] = ["The name on the Seller's Permit does not match your verified identity."];
+        if (isset($validated['farm_certificate_text'])) {
+            $permitError = PermitTextCheck::error($sellerName, $validated['farm_certificate_text']);
+            if ($permitError !== null) {
+                $ocrErrors['farm_certificate'] = [$permitError];
+            }
         }
         if ($ocrErrors !== []) {
             return response()->json([

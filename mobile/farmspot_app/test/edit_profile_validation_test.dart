@@ -71,7 +71,7 @@ void main() {
   });
 
   testWidgets(
-    'email is visible and read-only and phone input is digits only capped at eleven',
+    'email is editable and phone input is digits only capped at eleven',
     (tester) async {
       await openProfile(tester);
       final email = tester.widget<TextField>(
@@ -79,7 +79,7 @@ void main() {
           (w) => w is TextField && w.decoration?.labelText == 'Email',
         ),
       );
-      expect(email.readOnly, isTrue);
+      expect(email.readOnly, isFalse);
       expect(email.controller!.text, 'person@example.test');
       await tester.enterText(phoneField(), '');
       await tester.enterText(phoneField(), 'abc092812345678999');
@@ -89,6 +89,23 @@ void main() {
       );
     },
   );
+
+  testWidgets('saving an edited email opens verification with the draft', (
+    tester,
+  ) async {
+    await openProfile(tester);
+    final email = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == 'Email',
+    );
+    await tester.ensureVisible(email);
+    await tester.enterText(email, 'new@example.test');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('new@example.test'), findsOneWidget);
+    expect(find.text('Current password'), findsOneWidget);
+    expect(find.text('Send verification code'), findsOneWidget);
+  });
 
   testWidgets(
     'wrong prefix and short phone are rejected before sending anything',

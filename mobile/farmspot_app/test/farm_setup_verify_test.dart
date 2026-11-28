@@ -208,7 +208,7 @@ void main() {
     data.verificationDocumentText =
         'PHILIPPINE IDENTIFICATION NAME Juan Dela Cruz ADDRESS Manila';
     data.farmCertificateText =
-        'BUSINESS PERMIT NAME Juan Dela Cruz FARM Manila';
+        'BUSINESS PERMIT NAME Juan Dela Cruz FARM Manila VALID UNTIL 2099-12-31';
     // Both present -> the wizard moves to the location step.
     data.farmCertificate = XFile.fromData(
       Uint8List.fromList([4, 5, 6]),
@@ -266,7 +266,7 @@ void main() {
           name: 'permit.jpg',
         )
         ..farmCertificateText =
-            'BUSINESS PERMIT NAME Juan Dela Cruz FARM Manila';
+            'BUSINESS PERMIT NAME Juan Dela Cruz FARM Manila VALID UNTIL 2099-12-31';
       await tester.pumpWidget(
         MaterialApp(
           home: FarmSetupVerifyScreen(
@@ -419,7 +419,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(data.farmCertificate, isNull);
       expect(
-        find.textContaining('Could not read a permit or certificate'),
+        find.textContaining('Could not read a supported business or farm permit'),
         findsOneWidget,
       );
 
@@ -432,13 +432,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.textContaining(
-          "The name on the Seller's Permit does not match your verified identity",
+          "The name on the Seller's Permit does not match your account name",
         ),
         findsOneWidget,
       );
 
       // Permit with matching name (different order/casing/punctuation) is accepted.
-      text = 'BUSINESS PERMIT OWNER: CRUZ, JUAN DELA FARM Manila';
+      text = 'BUSINESS PERMIT OWNER: CRUZ, JUAN DELA FARM Manila VALID UNTIL 2099-12-31';
       await tester.tap(find.text('Take photo'));
       await tester.pumpAndSettle();
       expect(data.farmCertificate, isNotNull);

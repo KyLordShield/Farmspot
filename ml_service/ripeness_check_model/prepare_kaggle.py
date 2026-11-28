@@ -19,7 +19,10 @@ from PIL import Image, ImageOps
 
 OUTPUT = Path(__file__).resolve().parent
 WEIGHTS = 'ripeness_yolo26s-cls_best.pt'
-ARCHIVE = 'farmspot_quality_4crop_kaggle.zip'
+EXPERIMENT = 'farmspot_quality_4crop'
+FULL_EXPERIMENT = 'farmspot_quality_4crop_full'
+BASELINE_WEIGHTS = 'farmspot_quality_4crop_best.pt'
+ARCHIVE = f'{EXPERIMENT}_kaggle.zip'
 SPLITS = {'train': 'train', 'valid': 'val', 'val': 'val', 'test': 'test'}
 QUOTAS = {'train': 0.70, 'val': 0.15, 'test': 0.15}
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -160,9 +163,9 @@ def render_crop(archive, candidate):
     return digest, buffer.getvalue()
 
 
-def notebook():
+def notebook(experiment=EXPERIMENT):
     def cell(kind, source):
-        source = dedent(source).strip()
+        source = dedent(source).strip().replace(EXPERIMENT, experiment)
         result = {'cell_type': kind, 'metadata': {}, 'source': source.splitlines(keepends=True)}
         if kind == 'code':
             compile(source, '<Kaggle cell>', 'exec')
@@ -289,11 +292,43 @@ def notebook():
                 )
                 shutil.copy2(best_path, working / 'farmspot_quality_4crop_best.pt')
             """),
+            *([
+                cell('code', """
+                    # Compare both checkpoints on exactly the same holdout.
+                    baseline = YOLO(str(bundle / 'comparison_baseline.pt'), task='classify')
+                    predictions = []
+                    for start in range(0, len(test_images), BATCH_SIZE):
+                        batch = test_images[start:start + BATCH_SIZE]
+                        results = baseline.predict(
+                            [str(photo) for photo in batch], imgsz=IMAGE_SIZE,
+                            device=0, verbose=False,
+                        )
+                        predictions.extend(result.names[result.probs.top1] for result in results)
+
+                    previous = classification_report(
+                        actual, predictions, labels=names, zero_division=0, output_dict=True,
+                    )
+                    comparison = {
+                        'test_images': len(test_images),
+                        'previous': previous,
+                        'retrained': report,
+                    }
+                    (working / 'farmspot_quality_4crop_comparison.json').write_text(
+                        json.dumps(comparison, indent=2)
+                    )
+                    for label in [*names, 'macro avg']:
+                        print(
+                            label,
+                            f"F1 {previous[label]['f1-score']:.3f} -> {report[label]['f1-score']:.3f}",
+                        )
+                    print(f"Accuracy {previous['accuracy']:.3f} -> {report['accuracy']:.3f}")
+                """),
+            ] if experiment == FULL_EXPERIMENT else []),
         ],
     }
 
 
-def build(source_root):
+def build(source_root, full=False):
     from contextlib import ExitStack
 
     with ExitStack() as stack:
@@ -302,10 +337,15 @@ def build(source_root):
             for source, (pattern, _) in DETECTION_SOURCES.items()
         }
         archives['tomato'] = stack.enter_context(ZipFile(source_root / 'tomato_ripeness_crops.zip'))
-        build_archive(source_root, archives)
+        reference = stack.enter_context(ZipFile(OUTPUT / ARCHIVE)) if full else None
+        build_archive(source_root, archives, reference)
 
 
-def build_archive(source_root, archives):
+def build_archive(source_root, archives, reference=None):
+    experiment = FULL_EXPERIMENT if reference is not None else EXPERIMENT
+    archive_path = OUTPUT / f'{experiment}_kaggle.zip'
+    manifest_name = f'{experiment}_manifest.json'
+    notebook_path = OUTPUT / f'train_{experiment}.ipynb'
     rng = random.Random(42)
     pools = defaultdict(list)
     group_split = {}
@@ -348,10 +388,27 @@ def build_archive(source_root, archives):
     written_pixels = set()
     weights_path = OUTPUT / WEIGHTS
     print('Writing classifier crops', flush=True)
-    pending_archive = OUTPUT / (ARCHIVE + '.tmp')
+    pending_archive = archive_path.with_suffix('.zip.tmp')
     with ZipFile(pending_archive, mode='w', compression=ZIP_DEFLATED) as result:
         result.write(weights_path, WEIGHTS, compress_type=ZIP_STORED)
+        if reference is not None:
+            baseline_manifest = json.loads(reference.read(f'{EXPERIMENT}_manifest.json'))
+            for record in baseline_manifest['training_images']:
+                path = PurePosixPath(record['file'])
+                if path.parts[1] != 'test':
+                    continue
+                key = (record['source'], record['source_group'])
+                assert group_split[key] == 'test', f'Holdout group changed: {key}'
+                written_pixels.add(path.stem)
+                result.writestr(str(path), reference.read(str(path)), compress_type=ZIP_STORED)
+                counts['test'][path.parts[2]] += 1
+                records.append(record)
+            assert dict(counts['test']) == baseline_manifest['counts']['test']
+            result.write(OUTPUT / BASELINE_WEIGHTS, 'comparison_baseline.pt', compress_type=ZIP_STORED)
+            print('Copied unchanged test set:', sum(counts['test'].values()), flush=True)
         for split, fraction in QUOTAS.items():
+            if reference is not None and split == 'test':
+                continue
             for label, cap in CLASS_CAPS.items():
                 items = sorted(pools[label], key=lambda item: (item.image, item.box or ()))
                 by_group = defaultdict(list)
@@ -378,19 +435,20 @@ def build_archive(source_root, archives):
                     if crop is None:
                         continue
                     digest, pixels = crop
+                    digest = digest[:20]
                     if digest in written_pixels:
                         continue
                     written_pixels.add(digest)
                     if item.source != 'lettuce':
                         seen_groups.add(key)
                     counts[split][label] += 1
-                    name = f'dataset/{split}/{label}/{digest[:20]}.jpg'
+                    name = f'dataset/{split}/{label}/{digest}.jpg'
                     result.writestr(name, pixels, compress_type=ZIP_STORED)
                     records.append({
                         'file': name, 'source': item.source, 'source_image': item.image,
                         'source_group': item.group,
                     })
-                    if counts[split][label] >= round(cap * fraction):
+                    if reference is None and counts[split][label] >= round(cap * fraction):
                         break
                 if counts[split][label] == 0:
                     raise ValueError(f'No {split} images for {label}.')
@@ -403,7 +461,7 @@ def build_archive(source_root, archives):
             'starting_checkpoint_sha256': sha256(weights_path.read_bytes()).hexdigest(),
             'training_images': records,
         }
-        result.writestr('farmspot_quality_4crop_manifest.json', json.dumps(dataset_manifest, indent=2))
+        result.writestr(manifest_name, json.dumps(dataset_manifest, indent=2))
         result.writestr('README.txt', dedent("""
             Farmspot crop condition classification
             ======================================
@@ -439,14 +497,19 @@ def build_archive(source_root, archives):
               https://universe.roboflow.com/university-of-southeastern-philippines-cnl9c/chili-maturity-and-condition-datasets/dataset/2
             - Lettuce: Muhammad Bagus Adi Prayoga v2, CC BY 4.0,
               https://universe.roboflow.com/muhammad-bagus-adi-prayoga-zjz41/lettuce-freshness/dataset/2
-        """).strip() + '\n')
+        """).strip().replace(EXPERIMENT, experiment) + '\n')
         result.write(OUTPUT / 'lettuce_review.csv', 'lettuce_review.csv')
-    pending_archive.replace(OUTPUT / ARCHIVE)
-    (OUTPUT / 'train_farmspot_quality_4crop.ipynb').write_text(json.dumps(notebook(), indent=1), encoding='utf-8')
+    pending_archive.replace(archive_path)
+    notebook_path.write_text(json.dumps(notebook(experiment), indent=1), encoding='utf-8')
     print({split: sum(values.values()) for split, values in counts.items()}, flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source_root', type=Path)
-    build(parser.parse_args().source_root)
+    parser.add_argument(
+        '--full', action='store_true',
+        help='Use all eligible train and validation groups and preserve the original test set.',
+    )
+    args = parser.parse_args()
+    build(args.source_root, full=args.full)

@@ -75,7 +75,7 @@ class _FarmSetupVerifyScreenState extends State<FarmSetupVerifyScreen> {
   String get _certificateSubtitle {
     final doc = _certificateDocument;
     if (doc == null) {
-      return 'Take a clear photo of your farm permit or certificate';
+      return 'Take a clear photo showing the permit title, your name, and the expiry date';
     }
     return 'Photo captured: ${doc.name}';
   }
@@ -133,21 +133,25 @@ class _FarmSetupVerifyScreenState extends State<FarmSetupVerifyScreen> {
         return;
       }
       if (!mounted) return;
-      if (!DocumentTextCheck.looksLikeDocument(text, isId: isId)) {
-        _showError(
-          isId
-              ? 'Could not read a supported government ID. Retake with all text visible and no glare.'
-              : 'Could not read a permit or certificate. Retake with the title and details visible.',
-        );
-        return;
-      }
-      if (!DocumentTextCheck.matchesName(_fullNameCtrl.text, text)) {
-        _showError(
-          isId
-              ? 'The ID name must match your seller full name. Check your account name and retake a clear photo.'
-              : "The name on the Seller's Permit does not match your verified identity. Please retake or upload a clearer photo.",
-        );
-        return;
+      if (isId) {
+        if (!DocumentTextCheck.looksLikeDocument(text, isId: true)) {
+          _showError(
+            'Could not read a supported government ID. Retake with all text visible and no glare.',
+          );
+          return;
+        }
+        if (!DocumentTextCheck.matchesName(_fullNameCtrl.text, text)) {
+          _showError(
+            'The ID name must match your seller full name. Check your account name and retake a clear photo.',
+          );
+          return;
+        }
+      } else {
+        final error = DocumentTextCheck.permitError(_fullNameCtrl.text, text);
+        if (error != null) {
+          _showError(error);
+          return;
+        }
       }
       setState(() {
         if (isId) {
@@ -160,9 +164,7 @@ class _FarmSetupVerifyScreenState extends State<FarmSetupVerifyScreen> {
       });
     } catch (_) {
       if (mounted) {
-        _showError(
-          'Unable to open document capture. Please try again.',
-        );
+        _showError('Unable to open document capture. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _checking = false);
@@ -216,22 +218,12 @@ class _FarmSetupVerifyScreenState extends State<FarmSetupVerifyScreen> {
       );
       return;
     }
-    if (!DocumentTextCheck.looksLikeDocument(
-      data.farmCertificateText,
-      isId: false,
-    )) {
-      _showError(
-        "Your Seller's Permit could not be verified. Please retake the photo with the title and details visible.",
-      );
-      return;
-    }
-    if (!DocumentTextCheck.matchesName(
+    final permitError = DocumentTextCheck.permitError(
       _fullNameCtrl.text,
       data.farmCertificateText,
-    )) {
-      _showError(
-        "The name on the Seller's Permit does not match your verified identity. Please retake the permit photo.",
-      );
+    );
+    if (permitError != null) {
+      _showError(permitError);
       return;
     }
     Navigator.of(context).push(

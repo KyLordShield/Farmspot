@@ -436,6 +436,66 @@ class AuthService {
     }
   }
 
+  static Future<String?> requestEmailChange({
+    required String email,
+    required String password,
+  }) async {
+    final result = await _emailChange('code', {
+      'new_email': email.trim(),
+      'current_password': password,
+    });
+    return result.error;
+  }
+
+  static Future<({String? error, String? email})> confirmEmailChange(
+    String code,
+  ) async {
+    final result = await _emailChange('confirm', {'email_code': code.trim()});
+    final user = result.data?['user'];
+    if (user is Map<String, dynamic> && user['USR_EMAIL'] is String) {
+      await _cacheUser(user);
+      return (error: null, email: user['USR_EMAIL'] as String);
+    }
+    return (
+      error: result.error ?? 'Could not confirm the email change.',
+      email: null,
+    );
+  }
+
+  static Future<({String? error, Map<String, dynamic>? data})> _emailChange(
+    String action,
+    Map<String, String> fields,
+  ) async {
+    try {
+      final token = await getToken();
+      if (token == null) return (error: 'Not logged in.', data: null);
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/user/email/$action'),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: fields,
+          )
+          .timeout(const Duration(seconds: 25));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 200) return (error: null, data: data);
+      return (
+        error:
+            _firstFieldError(data) ??
+            (data['message'] as String? ?? 'Could not change your email.'),
+        data: null,
+      );
+    } catch (_) {
+      return (
+        error: 'Could not reach the server. Check your connection.',
+        data: null,
+      );
+    }
+  }
+
   /// Replaces the buyer's profile photo (POST /api/user/photo). Uses the same
   /// bytes-based multipart pattern as the farm/listing photo uploads — the
   /// backend's `photo` field expects a real file part, not JSON. Returns the

@@ -85,6 +85,8 @@ class MultiFarmTest extends TestCase
             'photos' => [UploadedFile::fake()->create('upload.jpg', 10, 'image/jpeg')],
             'verification_document' => UploadedFile::fake()->create('id.jpg', 10, 'image/jpeg'),
             'farm_certificate' => UploadedFile::fake()->create('permit.pdf', 40, 'application/pdf'),
+            'verification_document_text' => 'NAME Multi Farm Seller',
+            'farm_certificate_text' => 'BUSINESS PERMIT OWNER Multi Farm Seller VALID UNTIL 2099-12-31',
         ], $overrides);
     }
 
@@ -140,6 +142,27 @@ class MultiFarmTest extends TestCase
             ->assertJsonValidationErrors('farm_certificate');
 
         $this->assertSame(0, Farm::count());
+    }
+
+    public function test_first_farm_rejects_permit_text_that_fails_screening(): void
+    {
+        foreach ([
+            'NAME Multi Farm Seller VALID UNTIL 2099-12-31' => 'Could not read a supported business or farm permit',
+            'SCHOOL CERTIFICATE NAME Multi Farm Seller VALID UNTIL 2099-12-31' => 'Could not read a supported business or farm permit',
+            'CERTIFICATE OF ENROLLMENT NAME Multi Farm Seller BUSINESS PERMIT VALID UNTIL 2099-12-31' => 'Could not read a supported business or farm permit',
+            'BUSINESS PERMIT OWNER Other Seller BUSINESS Multi Farm VALID UNTIL 2099-12-31' => 'does not match your account name',
+            'BUSINESS PERMIT OWNER Multi Farm Seller ISSUED 2099-12-31' => 'Could not read the permit expiry date',
+            'BUSINESS PERMIT OWNER Multi Farm Seller EXPIRES February 30, 2099' => 'Could not read the permit expiry date',
+            'BUSINESS PERMIT OWNER Multi Farm Seller EXPIRES December 31, 2000' => 'The permit has expired',
+        ] as $text => $message) {
+            $response = $this->postFarm($this->firstFarmPayload(['farm_certificate_text' => $text]))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('farm_certificate');
+            $this->assertStringContainsString($message, $response->json('message'));
+        }
+
+        $this->assertSame(0, Farm::count());
+        $this->assertCount(0, Storage::disk('cloudinary')->allFiles());
     }
 
     public function test_a_second_farm_does_not_need_the_documents_again(): void

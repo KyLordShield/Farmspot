@@ -45,4 +45,25 @@ final class DocumentNameMatcher
 
         return true;
     }
+
+    public static function matchesPermitName(string $name, string $text): bool
+    {
+        $withoutInitials = static fn (string $value): string => trim(
+            preg_replace('/\b[A-Z]\b\s*/', '', self::normalize($value)) ?? ''
+        );
+        $parts = explode(' ', $withoutInitials($name));
+        if (count($parts) < 2) {
+            return false;
+        }
+
+        $document = ' '.$withoutInitials($text).' ';
+        for ($offset = 0; $offset < count($parts); $offset++) {
+            $ordered = array_merge(array_slice($parts, $offset), array_slice($parts, 0, $offset));
+            if (str_contains($document, ' '.implode(' ', $ordered).' ')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
