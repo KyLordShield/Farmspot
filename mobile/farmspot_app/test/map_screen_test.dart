@@ -44,6 +44,9 @@ Future<void> _pump(
       home: MapScreen(
         loadFarms: () async => farms,
         loadPosition: position ?? () async => _userPos,
+        loadDrivingDistances: (_, farms) async => {
+          for (final farm in farms) farm.id: farm.id == "F1" ? 33.0 : 8.0,
+        },
         onDirectionsRequested: onDirectionsRequested,
       ),
     ),
@@ -127,7 +130,7 @@ void main() {
     );
 
     final distanceText = tester
-        .widgetList<Text>(find.textContaining('away'))
+        .widgetList<Text>(find.textContaining('km by road'))
         .map((t) => t.data)
         .whereType<String>()
         .toList();
@@ -187,6 +190,9 @@ void main() {
     );
     expect(find.text('Sitio Maraag Farm'), findsOneWidget);
     expect(find.text('Agus Farm'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Agus Farm')).dy,
+      lessThan(tester.getTopLeft(find.text('Sitio Maraag Farm')).dy));
+    expect(find.textContaining('33.0 km by road'), findsOneWidget);
     expect(
       find.text('2 crops available'),
       findsOneWidget,
@@ -194,7 +200,7 @@ void main() {
     );
     expect(find.text('0 crops available'), findsOneWidget);
     expect(
-      find.textContaining('km away'),
+      find.textContaining('km by road'),
       findsWidgets,
       reason: 'list rows show the real distance from the buyer',
     );

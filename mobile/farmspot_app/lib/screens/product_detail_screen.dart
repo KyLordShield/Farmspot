@@ -7,7 +7,7 @@ import '../models/listing_review.dart';
 import '../models/report.dart';
 import '../services/farm_service.dart';
 import '../services/listing_service.dart';
-import '../services/location_service.dart';
+import '../services/driving_distance_service.dart';
 import '../services/message_service.dart';
 import '../services/report_service.dart';
 import '../services/review_service.dart';
@@ -81,12 +81,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   /// Single cover photo shown big at the top (the primary/thumbnail image).
   String? get _headerUrl => _photoUrls.isEmpty ? null : _photoUrls.first;
 
-  /// The listing payload carries no farm coordinates (and no real distance —
-  /// `distance` is a seeded placeholder), so the real "as the crow flies"
-  /// distance is resolved here: buyer GPS against the farm's pin coords from
-  /// the public farms endpoint. Null while unresolved; the stats line renders
-  /// a compact loader in that window instead of the fake "0.4 km away".
-  String? _distance;
+  String _distance = DrivingDistanceService.unavailable;
   bool _distanceResolving = false;
 
   /// True while the conversation is being created/fetched, so the Message button
@@ -108,12 +103,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     _resolveDistance();
   }
 
-  /// Looks up the listing's farm in the public pin feed (same endpoint the Map
-  /// uses) and computes the straight-line distance to it. Silent on any
-  /// failure or missing data: the distance line hides rather than lying.
   Future<void> _resolveDistance() async {
     final farmId = listing.farmId;
-    if (farmId == null || farmId.isEmpty || _distance != null) return;
+    if (farmId == null || farmId.isEmpty) return;
     setState(() => _distanceResolving = true);
     try {
       final farms = await FarmService.fetchPublicFarms();
@@ -128,14 +120,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         if (mounted) setState(() => _distanceResolving = false);
         return;
       }
-      final you = await LocationService.defaultBuyerPosition();
-      if (!mounted) return;
-      final km = LocationService.distanceKm(
-        you,
+      final km = await DrivingDistanceService.fromCurrentPosition(
         LatLng(farm.latitude, farm.longitude),
       );
+      if (!mounted) return;
       setState(() {
-        _distance = LocationService.distanceLabel(km);
+        _distance = DrivingDistanceService.label(km);
         _distanceResolving = false;
       });
     } catch (_) {
@@ -553,11 +543,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                     child: FarmSpotLoader(size: 16),
                                   ),
                                 )
-                              else if (_distance != null)
+                              else
                                 Padding(
                                   padding: const EdgeInsets.only(left: 26),
                                   child: Text(
-                                    _distance!,
+                                    _distance,
                                     style: const TextStyle(
                                       color: Colors.black45,
                                       fontSize: 12,

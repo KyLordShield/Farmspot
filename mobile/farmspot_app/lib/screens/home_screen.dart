@@ -17,6 +17,7 @@ import '../services/auth_service.dart';
 import '../services/listing_service.dart';
 import '../services/farm_service.dart';
 import '../services/location_service.dart';
+import '../services/driving_distance_service.dart';
 import '../services/session_state.dart';
 import '../services/message_service.dart';
 import '../services/notification_service.dart';
@@ -116,9 +117,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Both are per-session constants, not per-listing: the same farm list and
   /// the same GPS fix serve every card in every page. Resolving them inside the
   /// per-page loop is what would turn one request into one request per page.
-  List<FarmPin> _farms = [];
-  LatLng? _buyerPosition;
-  bool _distanceLookupDone = false;
+  Future<(LatLng?, List<FarmPin>)>? _distanceInputs;
+  final _drivingDistances = <String, double?>{};
 
   /// Total unread across every thread, for the Messages entry badge. The home
   /// feed never blocks on it — a failure just leaves the badge hidden.
@@ -278,14 +278,10 @@ class _HomeScreenState extends State<HomeScreen> {
         personalized: _filters.sort == HomeSortMode.latest,
       );
 
-      // Resolve the real distance BEFORE the feed renders: one fetch of the
-      // public farm pins + one buyer GPS lookup services every page, so the
-      // seeded "0.4 km away" never flashes on screen. Cards whose farm can't be
-      // matched keep the seed label rather than hiding the line (same fallback
-      // as the detail screen).
-      final crops = await _resolveDistances(
-        page.listings.map((l) => l.toCropListing()).toList(),
-      );
+      final crops = [
+        for (final listing in page.listings)
+          listing.toCropListing().withDistance(DrivingDistanceService.unavailable),
+      ];
       if (!mounted) return;
       setState(() {
         _isLoading = false;
@@ -294,6 +290,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _lastPage = page.lastPage < _page ? _page : page.lastPage;
         _loadMoreError = null;
       });
+      _resolveDistances(crops);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -332,9 +329,10 @@ class _HomeScreenState extends State<HomeScreen> {
         personalized: _filters.sort == HomeSortMode.latest,
       );
 
-      final crops = await _resolveDistances(
-        page.listings.map((l) => l.toCropListing()).toList(),
-      );
+      final crops = [
+        for (final listing in page.listings)
+          listing.toCropListing().withDistance(DrivingDistanceService.unavailable),
+      ];
       if (!mounted) return;
 
       setState(() {
@@ -346,6 +344,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _lastPage = page.lastPage < _page ? _page : page.lastPage;
         _isLoadingMore = false;
       });
+      _resolveDistances(crops);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -388,7 +387,8 @@ class _HomeScreenState extends State<HomeScreen> {
     // Farms and the buyer's position are re-read: a pull-to-refresh is also the
     // buyer saying "something changed", and a farm that moved or appeared since
     // the last load is exactly the kind of change it should pick up.
-    _distanceLookupDone = false;
+    _distanceInputs = null;
+    _drivingDistances.clear();
     await AuthService.fetchUser();
     await _loadListings(showLoading: false);
     // The role is not refetched here. It is shared session state that survives
@@ -399,41 +399,34 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadUnreadNotifications();
   }
 
-  /// Swaps every listing's seeded "0.4 km away" for the real haversine
-  /// distance to its farm, computing buyer GPS + the public pin list once for
-  /// the whole feed. Silent on failure: unresolvable cards keep their current
-  /// label (matching what the profile/detail screens show while unresolvable).
-  ///
-  /// The lookup is remembered for the life of one feed load, including when it
-  /// fails. Retrying on every page would mean every appended page re-asks a
-  /// question that just came back "no", on a screen that has already moved on.
-  Future<List<CropListing>> _resolveDistances(
-    List<CropListing> listings,
-  ) async {
-    if (!_distanceLookupDone) {
-      _distanceLookupDone = true;
-      try {
-        _farms = await FarmService.fetchPublicFarms();
-        _buyerPosition = await LocationService.defaultBuyerPosition();
-      } catch (_) {
-        _farms = [];
-        _buyerPosition = null;
-      }
+  Future<(LatLng?, List<FarmPin>)> _loadDistanceInputs() async {
+    final position = LocationService.tryBuyerPosition();
+    final farms = await FarmService.fetchPublicFarms();
+    return (await position, farms);
+  }
+
+  Future<void> _resolveDistances(List<CropListing> listings) async {
+    if (listings.isEmpty) return;
+    final lookup = _distanceInputs ??= _loadDistanceInputs();
+    final (from, farms) = await lookup;
+    if (!mounted || from == null || lookup != _distanceInputs) return;
+
+    final ids = listings.map((listing) => listing.farmId).toSet();
+    final pending = farms.where(
+      (farm) => ids.contains(farm.id) && !_drivingDistances.containsKey(farm.id),
+    ).toList();
+    for (final farm in pending) {
+      _drivingDistances[farm.id] = null;
     }
-
-    final you = _buyerPosition;
-    if (_farms.isEmpty || you == null) return listings;
-
-    final byId = {for (final f in _farms) f.id: f};
-    return listings.map((l) {
-      final farm = l.farmId == null ? null : byId[l.farmId];
-      if (farm == null) return l;
-      final km = LocationService.distanceKm(
-        you,
-        LatLng(farm.latitude, farm.longitude),
-      );
-      return l.withDistance(LocationService.distanceLabel(km));
-    }).toList();
+    final distances = await DrivingDistanceService.forFarms(from, pending);
+    if (!mounted || lookup != _distanceInputs) return;
+    _drivingDistances.addAll(distances);
+    setState(() {
+      _listings = [
+        for (final listing in _listings)
+          listing.withDistance(DrivingDistanceService.label(_drivingDistances[listing.farmId])),
+      ];
+    });
   }
 
   void _handleNavTap(int i) {

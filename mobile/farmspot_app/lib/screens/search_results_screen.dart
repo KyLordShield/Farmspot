@@ -12,6 +12,7 @@ import '../models/search_suggestions.dart';
 import '../services/farm_service.dart';
 import '../services/listing_service.dart';
 import '../services/location_service.dart';
+import '../services/driving_distance_service.dart';
 import '../services/search_service.dart';
 import '../theme.dart';
 import '../utils/crop_icons.dart';
@@ -55,10 +56,6 @@ EdgeInsets get _imageListPadding => const EdgeInsets.fromLTRB(
   _imageGridSideMargin,
   24,
 );
-
-/// Two results closer than this (km) are treated as "the same distance", so
-/// the tie is broken by detection confidence instead of floating-point noise.
-const double _imageSearchTieKm = 0.1;
 
 String get _imageSearchRangeLabel => imageSearchRangeKm.toStringAsFixed(0);
 
@@ -110,6 +107,7 @@ class SearchResultsScreen extends StatefulWidget {
   /// fixable by the buyer, where a confident "12 km away" measured from a point
   /// that is not them is neither. Test seam.
   final Future<LatLng?> Function() loadBuyerPosition;
+  final FarmDistanceLoader loadDrivingDistances;
 
   const SearchResultsScreen({
     super.key,
@@ -121,6 +119,7 @@ class SearchResultsScreen extends StatefulWidget {
     this.loadFarms = FarmService.fetchPublicFarms,
     this.loadPreviews = _defaultLoadPreviews,
     this.loadBuyerPosition = LocationService.tryBuyerPosition,
+    this.loadDrivingDistances = DrivingDistanceService.forFarms,
   });
 
   @override
@@ -206,10 +205,8 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
   /// Farm + seller matches for the submitted text term. Empty for image search.
   SearchSuggestions _previews = SearchSuggestions.empty;
 
-  /// True when the buyer's position is a real GPS fix. False means
-  /// permission was denied or GPS failed, so distances are omitted and the
-  /// list falls back to detection confidence.
-  bool _hasLocation = false;
+  /// Whether at least one driving route could be resolved from the buyer's GPS.
+  bool _hasDrivingDistances = false;
 
   /// True while the position lookup is still in flight — the common case being
   /// an unanswered permission dialog. While it is true no distance is known,
@@ -426,16 +423,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
 
   void _showFarmMatches(List<Map<String, dynamic>> matches) {
     final farm = matches.first;
-    final position = _buyerPosition;
-    final distance = position == null
-        ? null
-        : LocationService.distanceKm(
-            position,
-            LatLng(
-              (farm['lat'] as num).toDouble(),
-              (farm['lng'] as num).toDouble(),
-            ),
-          );
+    final distance = _distances[farm['farm_id']];
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -449,8 +437,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
               style: Theme.of(context).textTheme.titleLarge,
             ),
           ),
-          if (distance != null)
-            Text('${distance.toStringAsFixed(1)} km away (straight line)'),
+          Text(DrivingDistanceService.label(distance)),
           Expanded(
             child: ListView.builder(
               itemCount: matches.length,
@@ -578,7 +565,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
         _locating = true;
       });
 
-      _applyBuyerPosition(await positionLookup, farms);
+      await _applyBuyerPosition(await positionLookup, farms);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -592,37 +579,19 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
   ///
   /// Runs after the results are already on screen, so it must never throw: a
   /// failed lookup costs distances, not the page.
-  void _applyBuyerPosition(LatLng? fix, List<FarmPin> farms) {
+  Future<void> _applyBuyerPosition(LatLng? fix, List<FarmPin> farms) async {
     if (!mounted) return;
-    try {
-      // With no real fix there is nothing to measure from, so nothing is
-      // measured. Leaving the map empty rather than filling it from the fallback
-      // anchor matters: the anchor is a real coordinate, so a farm sitting on top
-      // of it would otherwise come back as "0 m away" — the most confident wrong
-      // answer available. Every consumer treats a missing entry as unknown.
-      final distances = <String, double>{
-        if (fix != null)
-          for (final farm in farms)
-            if (farm.id.isNotEmpty &&
-                (farm.latitude != 0 || farm.longitude != 0))
-              farm.id: LocationService.distanceKm(
-                fix,
-                LatLng(farm.latitude, farm.longitude),
-              ),
-      };
-      setState(() {
-        _distances = distances;
-        _buyerPosition = fix;
-        _hasLocation = fix != null;
-        _locating = false;
-      });
-    } catch (_) {
-      setState(() {
-        _distances = const {};
-        _hasLocation = false;
-        _locating = false;
-      });
-    }
+    setState(() => _buyerPosition = fix);
+    final distances = fix == null
+        ? const <String, double>{}
+        : await widget.loadDrivingDistances(fix, farms)
+              .onError((_, _) => <String, double>{});
+    if (!mounted) return;
+    setState(() {
+      _distances = distances;
+      _hasDrivingDistances = distances.isNotEmpty;
+      _locating = false;
+    });
   }
 
   /// Narrow by category and the selected availability. Keep all fetched rows
@@ -647,9 +616,13 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
   }
 
   /// Use nearest-first order within either status filter too.
-  List<_ResultRow> get _sortedRows =>
-      List<_ResultRow>.of(_visibleRows)
-        ..sort((a, b) => _kmFor(a).compareTo(_kmFor(b)));
+  List<_ResultRow> get _sortedRows {
+    final rows = _visibleRows;
+    if (_hasDrivingDistances) {
+      rows.sort((a, b) => _kmFor(a).compareTo(_kmFor(b)));
+    }
+    return rows;
+  }
 
   double _kmFor(_ResultRow row) {
     final farmId = row.listing.farmId;
@@ -677,7 +650,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
     return SearchResultItem(
       crop: crop.cropName,
       description: crop.description,
-      distance: km.isFinite ? _formatDistanceKm(km) : 'Distance unavailable',
+      distance: DrivingDistanceService.label(km),
       status: crop.displayStatus,
       icon: cropIconForCrop(crop.cropName, crop.cropType),
       imageUrl: crop.imageUrl,
@@ -697,15 +670,13 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
 
   /// Orders the mixed image-search list and splits it at [imageSearchRangeKm].
   ///
-  /// With a real GPS fix: nearest first, and within [_imageSearchTieKm] of each
-  /// other the higher detection confidence wins, so two neighbouring farms
-  /// don't flip order on rounding noise. Farms whose distance is unknown sort
-  /// to the end (they cannot be meaningfully "within" a radius).
+  /// Sort by driving distance and use detection confidence for equal distances.
+  /// Farms without a route appear after those with a known distance.
   ///
   /// Without a fix: confidence order, no split, so the caller knows to omit
   /// the divider entirely.
   _ImageOrdering _orderImageResults() {
-    if (!_hasLocation) {
+    if (!_hasDrivingDistances) {
       final byConfidence = List<_ImageResult>.of(_imageResults)
         ..sort((a, b) => b.confidence.compareTo(a.confidence));
       return _ImageOrdering(
@@ -719,7 +690,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
       ..sort((a, b) {
         final ka = _imageKm(a);
         final kb = _imageKm(b);
-        if ((ka - kb).abs() <= _imageSearchTieKm) {
+        if (ka == kb) {
           return b.confidence.compareTo(a.confidence);
         }
         return ka.compareTo(kb);
@@ -1118,15 +1089,10 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
         children.add(_buildCountLine(rows.length));
         children.add(const SizedBox(height: 14));
         children.add(_resultGrid(rows.map(_itemFor).toList(growable: false)));
-      } else if (!_hasLocation && other.isNotEmpty) {
-        // No GPS fix, so every distance is unknown. Splitting on an unknown
-        // radius would put everything under "Other farms" and print "no farms
-        // within 15 km of you" — a claim about the buyer's location that was
-        // never established. Say what is actually true and show the results.
+      } else if (!_hasDrivingDistances && other.isNotEmpty) {
         children.add(
           const Text(
-            'Distances need location access, which is off — showing every '
-            'result instead.',
+            'Driving distances are unavailable. Showing all results.',
             style: TextStyle(color: Colors.black54, fontSize: 13),
           ),
         );
@@ -1139,7 +1105,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
           Text(
             _nextPages.isNotEmpty
                 ? 'No nearby farms in the results loaded so far.'
-                : 'No farms selling $_displayTitle within $_searchRadiusLabel of you',
+                : 'No farms selling $_displayTitle within $_searchRadiusLabel by road',
             style: const TextStyle(color: Colors.black54, fontSize: 13),
           ),
         );
@@ -1249,7 +1215,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
       children.add(const SizedBox(height: 8));
       children.add(
         const _ImageSearchNote(
-          'Turn on location to see the closest farms first.',
+          'Driving distances are unavailable. Check location access or try again.',
         ),
       );
       children.add(const SizedBox(height: 6));
@@ -1270,7 +1236,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
     // All results are beyond the range: divider first, far results still shown.
     if (ordering.inRange.isEmpty) {
       if (ordering.outOfRange.isNotEmpty) {
-        children.add(_buildImageRangeDivider());
+        children.add(_buildImageRangeDivider(ordering.outOfRange));
         children.add(const SizedBox(height: 12));
       }
       if (ordering.outOfRange.isEmpty) {
@@ -1285,7 +1251,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
 
     if (ordering.outOfRange.isNotEmpty) {
       children.add(const SizedBox(height: 22));
-      children.add(_buildImageRangeDivider());
+      children.add(_buildImageRangeDivider(ordering.outOfRange));
       children.add(const SizedBox(height: 12));
       children.add(_imageGrid(_imageItems(ordering.outOfRange)));
     }
@@ -1326,9 +1292,9 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
         SearchResultItem(
           crop: result.listing.cropName,
           description: result.listing.description,
-          distance: showDistance && _imageKm(result).isFinite
-              ? _formatDistanceKm(_imageKm(result))
-              : 'Distance unavailable',
+          distance: showDistance
+              ? DrivingDistanceService.label(_imageKm(result))
+              : DrivingDistanceService.unavailable,
           status: result.listing.displayStatus,
           icon: cropIconForCrop(
             result.listing.cropName,
@@ -1342,17 +1308,11 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
     ];
   }
 
-  /// Meters under 1 km, one decimal above it, so "450 m away" / "1.2 km away".
-  static String _formatDistanceKm(double km) {
-    if (km < 1) return '${(km * 1000).round()} m away';
-    if (km < 10) return '${km.toStringAsFixed(1)} km away';
-    return '${km.round()} km away';
-  }
-
   /// The full-width, non-tappable divider between in-range and far results.
   /// The distance comes from [imageSearchRangeKm] so changing that one
   /// constant updates this text too.
-  Widget _buildImageRangeDivider() {
+  Widget _buildImageRangeDivider(List<_ImageResult> results) {
+    final hasUnknown = results.any((result) => !_imageKm(result).isFinite);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1372,8 +1332,9 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Farms beyond this point are more than '
-              '$_imageSearchRangeLabel km away',
+              hasUnknown
+                  ? 'Farther farms and farms with no driving distance'
+                  : 'Farms beyond this point are more than $_imageSearchRangeLabel km by road',
               style: const TextStyle(
                 color: Colors.black54,
                 fontSize: 12,
@@ -1396,7 +1357,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
     // searchRadiusKm, which made the count say "within 15 km" right above a
     // divider saying "more than 10 km away".
     final suffix = within
-        ? 'within $_imageSearchRangeLabel km of you'
+        ? 'within $_imageSearchRangeLabel km by road'
         : 'near you';
     return Row(
       children: [
@@ -1435,7 +1396,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
 
   Widget _buildCountLine(int count, {bool within = false}) {
     final noun = count == 1 ? 'farm' : 'farms';
-    final suffix = within ? 'within $_searchRadiusLabel of you' : 'near you';
+    final suffix = within ? ' within $_searchRadiusLabel by road' : '';
     return Row(
       children: [
         Container(
@@ -1449,8 +1410,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            '$count $noun selling $_displayTitle $suffix'
-            '',
+            '$count $noun selling $_displayTitle$suffix',
             style: const TextStyle(color: Colors.black54, fontSize: 13),
           ),
         ),

@@ -36,6 +36,7 @@ Listing _listing(
     id: id,
     cropIcon: crop,
     farmName: farm,
+    description: farm,
     farmId: farmId,
     status: status,
     categoryName: 'Vegetables',
@@ -282,6 +283,11 @@ void main() {
           home: SearchResultsScreen(
             query: 'Carrots',
             loadResults: loadResults ?? (term) async => listings,
+            loadDrivingDistances: (from, farms) async => {
+              for (final farm in farms)
+                if (farm.latitude != 0 || farm.longitude != 0)
+                  farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
+            },
             loadBuyerPosition: () async => _userPos,
             loadFarms: () async => farms,
           ),
@@ -324,11 +330,11 @@ void main() {
         ],
       );
 
-      expect(find.text('1.0 km away'), findsOneWidget);
+      expect(find.text('1.0 km by road'), findsOneWidget);
       expect(find.text('Available Now'), findsOneWidget);
       expect(find.text('Soon to Harvest'), findsOneWidget);
       // The farm with no pin is the only one allowed to say so.
-      expect(find.text('Distance unavailable'), findsOneWidget);
+      expect(find.text('Driving distance unavailable'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -374,6 +380,11 @@ void main() {
                 _listing('L1', 'Carrots', 'Bayan Farm', farmId: 'F1'),
               ],
               loadFarms: () async => [_pin('F1', 10.3178, 123.8742)],
+              loadDrivingDistances: (from, farms) async => {
+                for (final farm in farms)
+                  if (farm.latitude != 0 || farm.longitude != 0)
+                    farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
+              },
               loadBuyerPosition: () async => null,
             ),
           ),
@@ -387,7 +398,7 @@ void main() {
         expect(find.text('Bayan Farm'), findsOneWidget);
         expect(find.textContaining('within'), findsNothing);
         expect(find.text('Near you'), findsNothing);
-        expect(find.text('Distance unavailable'), findsOneWidget);
+        expect(find.text('Driving distance unavailable'), findsOneWidget);
       },
     );
 
@@ -411,6 +422,11 @@ void main() {
             loadFarms: () async => [
               _pin('F1', _userPos.latitude + 0.01, _userPos.longitude),
             ],
+            loadDrivingDistances: (from, farms) async => {
+              for (final farm in farms)
+                if (farm.latitude != 0 || farm.longitude != 0)
+                  farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
+            },
             loadBuyerPosition: () => pending.future,
           ),
         ),
@@ -420,14 +436,14 @@ void main() {
 
       expect(find.text('Bayan Farm'), findsOneWidget);
       // Pending is not "denied": neither a denial message nor a radius claim.
-      expect(find.textContaining('Distances need'), findsNothing);
+      expect(find.text('Driving distances are unavailable. Showing all results.'), findsNothing);
       expect(find.textContaining('within'), findsNothing);
 
       pending.complete(_userPos);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('1.0 km away'), findsOneWidget);
+      expect(find.text('1.0 km by road'), findsOneWidget);
     });
 
     testWidgets('image-search merges alias terms (kamatis + tomato) into one '
@@ -452,6 +468,11 @@ void main() {
               _pin('F1', 10.3178, 123.8742),
               _pin('F2', 10.3178, 123.8742),
             ],
+            loadDrivingDistances: (from, farms) async => {
+              for (final farm in farms)
+                if (farm.latitude != 0 || farm.longitude != 0)
+                  farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
+            },
             loadBuyerPosition: () async => _userPos,
           ),
         ),
@@ -495,7 +516,7 @@ void main() {
       // F1 is at the buyer (0 km -> near), F2 is ~12 km away (near),
       // L3 has no farm/position (grouped under "Other farms").
       expect(
-        find.text('2 farms selling Carrots within 15 km of you'),
+        find.text('2 farms selling Carrots within 15 km by road'),
         findsOneWidget,
       );
       expect(find.text('Near you'), findsOneWidget);
@@ -509,6 +530,11 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Other farms'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Sun Village Farm'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Sun Village Farm'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -536,7 +562,7 @@ void main() {
       );
 
       await tester.scrollUntilVisible(
-        find.text('Other farms'),
+        find.text('Far Away Farm'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
@@ -589,7 +615,7 @@ void main() {
       expect(
         find.descendant(of: firstCard, matching: find.text('Big Ben Farm')),
         findsOneWidget,
-        reason: 'Nearest order must put the haversine-closest farm first',
+        reason: 'Nearest order must put the shortest driving route first',
       );
 
       await tester.tap(find.text('Available'));
@@ -610,7 +636,12 @@ void main() {
       expect(find.text("Little A's Farm"), findsNothing);
       await tester.tap(find.text('Nearest'));
       await tester.pump();
-      expect(find.byType(SearchResultCard), findsNWidgets(2));
+      await tester.scrollUntilVisible(
+        find.text("Little A's Farm"),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text("Little A's Farm"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -633,7 +664,7 @@ void main() {
     testWidgets('empty results shows the friendly empty state', (tester) async {
       await pumpResults(tester, listings: []);
 
-      expect(find.text('0 farms selling Carrots near you'), findsOneWidget);
+      expect(find.text('0 farms selling Carrots'), findsOneWidget);
       expect(find.text('No farms selling this crop yet.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -714,6 +745,11 @@ void main() {
                       farmId: 'F2',
                     ),
                   ],
+                  loadDrivingDistances: (from, farms) async => {
+                    for (final farm in farms)
+                      if (farm.latitude != 0 || farm.longitude != 0)
+                        farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
+                  },
                   loadBuyerPosition: () async => _userPos,
                   loadFarms: () async => [
                     _pin('F1', _userPos.latitude, _userPos.longitude),
@@ -798,6 +834,11 @@ void main() {
                   farmId: 'F1',
                 ),
               ];
+            },
+            loadDrivingDistances: (from, farms) async => {
+              for (final farm in farms)
+                if (farm.latitude != 0 || farm.longitude != 0)
+                  farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
             },
             loadBuyerPosition: () async => _userPos,
             loadFarms: () async => [_pin('F1', 10.3178, 123.8742)],

@@ -890,7 +890,7 @@ void main() {
     );
   });
 
-  testWidgets('GPS failure falls back to the default area without crashing', (
+  testWidgets('GPS failure shows unavailable without routing from a default area', (
     tester,
   ) async {
     final stream = StreamController<LatLng>();
@@ -905,12 +905,11 @@ void main() {
       isNull,
       reason: 'GPS denial must never crash the directions flow',
     );
-    expect(find.byType(FlutterMap), findsOneWidget);
     expect(
-      find.text('Start Navigation'),
+      find.text('Driving distance unavailable. Turn on location and try again.'),
       findsOneWidget,
-      reason: 'routing still works from the fallback position',
     );
+    expect(find.text('Start Navigation'), findsNothing);
   });
 
   testWidgets('no internet (both routers fail) shows a friendly error', (

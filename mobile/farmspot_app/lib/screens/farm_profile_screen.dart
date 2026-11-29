@@ -7,7 +7,7 @@ import '../models/report.dart';
 import '../services/farm_service.dart';
 import '../services/saved_farms_state.dart';
 import '../widgets/save_farm_button.dart';
-import '../services/location_service.dart';
+import '../services/driving_distance_service.dart';
 import '../services/report_service.dart';
 import '../theme.dart';
 import '../widgets/home_widgets.dart';
@@ -31,6 +31,7 @@ class FarmProfileScreen extends StatefulWidget {
   /// Injectable for tests; the real HTTP-backed service is used when omitted.
   final ReportsGateway? reportsGateway;
   final SavedFarmsState? savedFarms;
+  final Future<double?> Function(LatLng destination) loadDrivingDistance;
 
   const FarmProfileScreen({
     super.key,
@@ -38,6 +39,7 @@ class FarmProfileScreen extends StatefulWidget {
     this.initialData,
     this.reportsGateway,
     this.savedFarms,
+    this.loadDrivingDistance = DrivingDistanceService.fromCurrentPosition,
   });
 
   @override
@@ -70,17 +72,7 @@ class _FarmProfileScreenState extends State<FarmProfileScreen> {
   bool _loading = true;
   String? _error;
 
-  /// Real "as the crow flies" distance to this farm, resolved from the buyer's
-  /// GPS once the profile's coordinates arrive. Null while resolving or when
-  /// the farm carries no coordinates, in which case the listing-derived
-  /// [FarmProfileData.distanceLabel] string (a placeholder, "0.4 km away") is
-  /// shown instead.
   String? _computedDistance;
-
-  /// True while the real "as the crow flies" distance is resolving (GPS +
-  /// farm coordinates). While set, the stats row renders a compact loader
-  /// instead of the placeholder string, so the fake "0.4 km away" is never
-  /// shown even momentarily during the swap.
   bool _distanceResolving = false;
 
   @override
@@ -110,8 +102,6 @@ class _FarmProfileScreenState extends State<FarmProfileScreen> {
         _profile = profile;
         _loading = false;
       });
-      // Real distance replaces the placeholder "0.4 km away" string once GPS
-      // resolves. Fire-and-forget; the UI renders with the fallback until then.
       _resolveDistance(profile);
     } catch (e) {
       if (!mounted) return;
@@ -122,21 +112,15 @@ class _FarmProfileScreenState extends State<FarmProfileScreen> {
     }
   }
 
-  /// Computes the straight-line distance to the farm from the buyer's position
-  /// (GPS, falling back to the Cebu City anchor — the same math and fallback
-  /// the Map screen uses), so the stats row matches the map instead of always
-  /// showing the placeholder distance. Never throws: with no coordinates the
-  /// profile keeps its listing-derived label.
   void _resolveDistance(FarmProfileData profile) async {
     final lat = profile.latitude;
     final lng = profile.longitude;
     if (lat == null || lng == null || _computedDistance != null) return;
     setState(() => _distanceResolving = true);
-    final you = await LocationService.defaultBuyerPosition();
+    final km = await widget.loadDrivingDistance(LatLng(lat, lng));
     if (!mounted) return;
-    final km = LocationService.distanceKm(you, LatLng(lat, lng));
     setState(() {
-      _computedDistance = LocationService.distanceLabel(km);
+      _computedDistance = DrivingDistanceService.label(km);
       _distanceResolving = false;
     });
   }
@@ -495,7 +479,7 @@ class _FarmProfileScreenState extends State<FarmProfileScreen> {
     // While the real distance resolves, show neither the old placeholder nor
     // a stale value — a compact loader takes the number's spot instead.
     final distance =
-        _distanceResolving ? null : (_computedDistance ?? profile.distanceLabel);
+        _distanceResolving ? null : (_computedDistance ?? DrivingDistanceService.unavailable);
     return Padding(
       key: FarmProfileScreen.statsRowKey,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),

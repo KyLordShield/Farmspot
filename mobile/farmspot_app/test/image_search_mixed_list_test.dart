@@ -101,6 +101,11 @@ void main() {
             detectionConfidences: confidences,
             loadResults: loadResults,
             loadFarms: () async => farms,
+            loadDrivingDistances: (from, farms) async => {
+              for (final farm in farms)
+                if (farm.latitude != 0 || farm.longitude != 0)
+                  farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
+            },
             loadBuyerPosition: () async => hasLocation ? location : null,
           ),
         ),
@@ -196,7 +201,7 @@ void main() {
       );
 
       // Real distance text, meters under 1 km.
-      expect(find.textContaining('km away'), findsWidgets);
+      expect(find.textContaining('km by road'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 
@@ -296,8 +301,8 @@ void main() {
         );
 
         // It must not contradict the 10 km divider sitting below it.
-        expect(find.textContaining('within 10 km of you'), findsOneWidget);
-        expect(find.textContaining('within 15 km of you'), findsNothing);
+        expect(find.textContaining('within 10 km by road'), findsOneWidget);
+        expect(find.textContaining('within 15 km by road'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -322,7 +327,7 @@ void main() {
 
       // Divider text is built from the constant, never hardcoded.
       expect(
-        find.text('Farms beyond this point are more than 10 km away'),
+        find.text('Farms beyond this point are more than 10 km by road'),
         findsOneWidget,
       );
 
@@ -384,12 +389,12 @@ void main() {
       );
 
       expect(
-        find.text('Turn on location to see the closest farms first.'),
+        find.text('Driving distances are unavailable. Check location access or try again.'),
         findsOneWidget,
       );
       // No divider, and no distances at all.
       expect(find.textContaining('Farms beyond this point'), findsNothing);
-      expect(find.textContaining('km away'), findsNothing);
+      expect(find.textContaining('km by road'), findsNothing);
 
       // Higher confidence (Cabbage / Zulu Farm) first despite being nearer to
       // nothing and further alphabetically.
@@ -449,6 +454,11 @@ void main() {
               _listing('L1', 'Chayote', 'A Farm', farmId: 'F1'),
             ],
             loadFarms: () async => [_pinKmNorth('F1', 1.0)],
+            loadDrivingDistances: (from, farms) async => {
+              for (final farm in farms)
+                if (farm.latitude != 0 || farm.longitude != 0)
+                  farm.id: const Distance().as(LengthUnit.Kilometer, from, LatLng(farm.latitude, farm.longitude)),
+            },
             loadBuyerPosition: () async => null,
           ),
         ),
@@ -461,7 +471,7 @@ void main() {
       expect(_description('A Farm'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(
-        find.text('Turn on location to see the closest farms first.'),
+        find.text('Driving distances are unavailable. Check location access or try again.'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

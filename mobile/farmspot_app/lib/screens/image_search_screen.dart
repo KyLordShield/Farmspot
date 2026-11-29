@@ -14,6 +14,7 @@ import '../services/gallery_service.dart';
 import '../services/image_detect_service.dart';
 import '../services/live_camera.dart';
 import '../services/location_service.dart';
+import '../services/driving_distance_service.dart';
 import '../theme.dart';
 import '../widgets/app_feedback.dart';
 import 'search_results_screen.dart';
@@ -58,6 +59,7 @@ class ImageSearchScreen extends StatefulWidget {
   /// unavailable (image search then falls back to confidence order).
   /// Test seam; defaults to LocationService.tryBuyerPosition.
   final Future<LatLng?> Function()? loadBuyerPosition;
+  final FarmDistanceLoader loadDrivingDistances;
 
   const ImageSearchScreen({
     super.key,
@@ -69,6 +71,7 @@ class ImageSearchScreen extends StatefulWidget {
     this.loadResults,
     this.loadFarms,
     this.loadBuyerPosition,
+    this.loadDrivingDistances = DrivingDistanceService.forFarms,
   });
 
   @override
@@ -529,6 +532,7 @@ class _ImageSearchScreenState extends State<ImageSearchScreen> {
           loadFarms: widget.loadFarms ?? FarmService.fetchPublicFarms,
           loadBuyerPosition:
               widget.loadBuyerPosition ?? LocationService.tryBuyerPosition,
+          loadDrivingDistances: widget.loadDrivingDistances,
         ),
       ),
     );

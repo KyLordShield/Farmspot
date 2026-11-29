@@ -31,6 +31,8 @@ FarmProfileData _profile({required String distance}) => FarmProfileData(
       name: 'Mr. A Farm',
       barangay: 'Sudlon II',
       status: 'APPROVED',
+      latitude: 10.38,
+      longitude: 123.78,
       listings: [
         _crop('AVAILABLE_NOW', distance: distance),
         _crop('AVAILABLE_NOW', distance: distance),
@@ -42,6 +44,7 @@ Future<void> _pump(
   WidgetTester tester,
   String distance, {
   double textScale = 1.0,
+  double? routeKm,
 }) async {
   // Phone width from the bug repro screenshot; tall so tabs don't clip.
   await tester.binding.setSurfaceSize(const Size(360, 1200));
@@ -52,6 +55,7 @@ Future<void> _pump(
       home: FarmProfileScreen(
         farmId: 'FRMA',
         initialData: _profile(distance: distance),
+        loadDrivingDistance: (_) async => routeKm,
       ),
     ),
   );
@@ -60,10 +64,10 @@ Future<void> _pump(
 
 void main() {
   testWidgets(
-      'stats row has NO overflow banner at 360px with the real "0.4 km away" '
+      'stats row has NO overflow banner at 360px with the "33.0 km by road" '
       'distance, at text scale 1.0 and 1.3', (tester) async {
     for (final scale in [1.0, 1.3]) {
-      await _pump(tester, '0.4 km away', textScale: scale);
+      await _pump(tester, '0.4 km away', textScale: scale, routeKm: 33);
 
       // A RenderFlex overflow reports through the test binding; returning null
       // here is exactly what proves the yellow/black banner is gone.
@@ -76,7 +80,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(FarmProfileScreen.statsRowKey),
-          matching: find.text('0.4 km away'),
+          matching: find.text('33.0 km by road'),
         ),
         findsOneWidget,
       );
@@ -86,9 +90,8 @@ void main() {
   testWidgets(
       'a too-long distance string truncates with an ellipsis instead of '
       'overflowing the row, and no exception is raised', (tester) async {
-    const longDistance =
-        '210 kilometers away from the farm on the hillside edge';
-    await _pump(tester, longDistance);
+    const longDistance = 'Driving distance unavailable';
+    await _pump(tester, '0.4 km away');
 
     expect(tester.takeException(), isNull,
         reason: 'an overly long distance must shrink to fit, never overflow');

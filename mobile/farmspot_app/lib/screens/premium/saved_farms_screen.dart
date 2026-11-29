@@ -2,6 +2,8 @@ import '../../widgets/lottie_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import '../../models/saved_farm.dart';
+import '../../models/farm_pin.dart';
+import '../../services/driving_distance_service.dart';
 import '../../premium/premium_nav.dart';
 import '../../premium/premium_state.dart';
 import '../../services/location_service.dart';
@@ -22,12 +24,12 @@ class _SavedFarmsScreenState extends State<SavedFarmsScreen> {
   SavedFarmsState get _saved => widget.savedFarms ?? SavedFarmsState.instance;
   bool _loading = true;
   String? _error;
-  LatLng? _position;
+  Map<String, double> _distances = const {};
+  int _loadId = 0;
   @override
   void initState() {
     super.initState();
     _load();
-    if (isPremium.value) _locate();
     isPremium.addListener(_premiumChanged);
   }
 
@@ -41,23 +43,30 @@ class _SavedFarmsScreenState extends State<SavedFarmsScreen> {
     if (isPremium.value) Future.microtask(_load);
   }
 
-  Future<void> _locate() async {
-    final position = await LocationService.tryBuyerPosition();
-    if (mounted) setState(() => _position = position);
-  }
-
   Future<void> _load() async {
+    final loadId = ++_loadId;
     if (!isPremium.value) {
       if (mounted) setState(() => _loading = false);
       return;
     }
     try {
       await _saved.load(refresh: true);
-      if (mounted)
-        setState(() {
-          _loading = false;
-          _error = null;
-        });
+      if (!mounted || loadId != _loadId) return;
+      setState(() {
+        _loading = false;
+        _error = null;
+        _distances = const {};
+      });
+      final farms = [
+        for (final farm in _saved.farms)
+          if (farm.available && farm.hasLocation)
+            FarmPin(id: farm.id, name: farm.name, latitude: farm.latitude!, longitude: farm.longitude!),
+      ];
+      if (farms.isEmpty) return;
+      final position = await LocationService.tryBuyerPosition();
+      if (position == null || !mounted || loadId != _loadId) return;
+      final distances = await DrivingDistanceService.forFarms(position, farms);
+      if (mounted && loadId == _loadId) setState(() => _distances = distances);
     } catch (e) {
       if (mounted)
         setState(() {
@@ -173,16 +182,10 @@ class _SavedFarmsScreenState extends State<SavedFarmsScreen> {
           ),
         ] else ...[
           const SizedBox(height: 10),
-          if (_position != null && f.hasLocation)
-            Text(
-              LocationService.distanceLabel(
-                LocationService.distanceKm(
-                  _position!,
-                  LatLng(f.latitude!, f.longitude!),
-                ),
-              ),
-              style: const TextStyle(fontSize: 12, color: AppColors.mutedGreen),
-            ),
+          Text(
+            DrivingDistanceService.label(_distances[f.id]),
+            style: const TextStyle(fontSize: 12, color: AppColors.mutedGreen),
+          ),
           const SizedBox(height: 6),
           const Text(
             'Available now',

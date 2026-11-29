@@ -91,6 +91,14 @@ class RoutingService {
     required LatLng from,
     required LatLng to,
     required String profile,
+  }) =>
+      _requestRoute(from: from, to: to, profile: profile, includeDetails: true);
+
+  Future<RoutePlan?> _requestRoute({
+    required LatLng from,
+    required LatLng to,
+    required String profile,
+    required bool includeDetails,
   }) async {
     final provider = profile == 'foot' ? 'foot' : 'car';
     // OSRM wants {lon},{lat};{lon},{lat} — longitude first.
@@ -99,10 +107,10 @@ class RoutingService {
           '$baseUrl/routed-$provider/route/v1/driving/'
           '${from.longitude},${from.latitude};${to.longitude},${to.latitude}',
         ).replace(
-          queryParameters: const {
-            'overview': 'full',
+          queryParameters: {
+            'overview': includeDetails ? 'full' : 'false',
             'geometries': 'geojson',
-            'steps': 'true',
+            'steps': includeDetails ? 'true' : 'false',
           },
         );
     try {
@@ -119,6 +127,75 @@ class RoutingService {
     }
   }
 
+  /// Distances in meters along the router's chosen car routes, in destination
+  /// order. Missing routes are null. Requests use one origin per table.
+  Future<List<double?>> getDrivingDistances(
+    LatLng from,
+    List<LatLng> destinations,
+  ) async {
+    final distances = <double?>[];
+    const batchSize = 50;
+    for (var start = 0; start < destinations.length; start += batchSize) {
+      final batch = destinations.skip(start).take(batchSize).toList();
+      distances.addAll(await _getDrivingDistanceBatch(from, batch));
+    }
+    return distances;
+  }
+
+  Future<List<double?>> _getDrivingDistanceBatch(
+    LatLng from,
+    List<LatLng> destinations,
+  ) async {
+    final points = [
+      from,
+      ...destinations,
+    ].map((point) => '${point.longitude},${point.latitude}').join(';');
+    final uri = Uri.parse('$baseUrl/routed-car/table/v1/driving/$points')
+        .replace(
+          queryParameters: {
+            'sources': '0',
+            'destinations': List.generate(
+              destinations.length,
+              (i) => i + 1,
+            ).join(';'),
+            'annotations': 'distance',
+          },
+        );
+    try {
+      await _throttle();
+      final response = await _client
+          .get(uri, headers: _headers())
+          .timeout(_timeout);
+      final data = jsonDecode(response.body);
+      if (data is Map && data['code'] == 'NotImplemented') {
+        return [
+          for (final to in destinations)
+            (await _requestRoute(
+              from: from,
+              to: to,
+              profile: 'car',
+              includeDetails: false,
+            ))?.distanceMeters,
+        ];
+      }
+      if (response.statusCode == 200 && data is Map && data['code'] == 'Ok') {
+        final matrix = data['distances'];
+        if (matrix is List && matrix.length == 1 && matrix.single is List) {
+          final row = matrix.single as List;
+          if (row.length == destinations.length) {
+            return row.map((value) {
+              if (value is! num || !value.isFinite || value < 0) return null;
+              return value.toDouble();
+            }).toList();
+          }
+        }
+      }
+    } catch (_) {
+      // Surface an unavailable route when the provider cannot be reached.
+    }
+    return List<double?>.filled(destinations.length, null);
+  }
+
   Future<void> close() async => _client.close();
 
   Map<String, String> _headers() => {
@@ -131,13 +208,11 @@ class RoutingService {
   Future<void> _throttle() async {
     final last = _lastRequestAt;
     final now = DateTime.now();
-    if (last != null) {
-      final elapsed = now.difference(last);
-      if (elapsed < minInterval) {
-        await Future<void>.delayed(minInterval - elapsed);
-      }
-    }
-    _lastRequestAt = DateTime.now();
+    final next = last?.add(minInterval);
+    final scheduled = next != null && next.isAfter(now) ? next : now;
+    _lastRequestAt = scheduled;
+    if (scheduled.isAfter(now))
+      await Future<void>.delayed(scheduled.difference(now));
   }
 
   /// Parses an OSRM v5 response into a [RoutePlan]. Returns `null` when the
@@ -150,7 +225,14 @@ class RoutingService {
 
     final distance = (route['distance'] as num?)?.toDouble();
     final duration = (route['duration'] as num?)?.toDouble();
-    if (distance == null || duration == null) return null;
+    if (distance == null ||
+        !distance.isFinite ||
+        distance < 0 ||
+        duration == null ||
+        !duration.isFinite ||
+        duration < 0) {
+      return null;
+    }
 
     var geometry = <LatLng>[];
     final geo = route['geometry'];

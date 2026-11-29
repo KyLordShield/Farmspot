@@ -14,27 +14,11 @@ import '../services/farm_service.dart';
 import '../services/listing_service.dart';
 import '../services/message_service.dart';
 import '../services/routing_service.dart';
+import '../services/location_service.dart';
 import '../theme.dart';
 import '../widgets/home_widgets.dart';
 import '../widgets/map_tile_layer.dart';
 import 'in_app_messages_screen.dart';
-
-/// Cebu City — the buyer position used whenever GPS is unavailable or denied.
-/// Never throws: any geolocator failure falls back to this center so routing
-/// can still run (the route just starts from the default area).
-Future<LatLng> _defaultPosition() async {
-  try {
-    await GeolocatorPlatform.instance.isLocationServiceEnabled();
-    if (await GeolocatorPlatform.instance.checkPermission() ==
-        LocationPermission.deniedForever) {
-      return const LatLng(10.3178, 123.8742);
-    }
-    final pos = await GeolocatorPlatform.instance.getCurrentPosition();
-    return LatLng(pos.latitude, pos.longitude);
-  } catch (_) {
-    return const LatLng(10.3178, 123.8742);
-  }
-}
 
 Stream<LatLng> _defaultPositionStream() {
   return Geolocator.getPositionStream(
@@ -62,7 +46,7 @@ Future<void> _defaultContactAction({
 ///
 /// Everything data-producing is injectable for tests; the real defaults hit
 /// geolocator, the Farmspot backend and the public OSRM routers. Every failure
-/// degrades to a friendly message or the Cebu City fallback — never a crash.
+/// shows an error when location or routing is unavailable.
 class FarmDirectionsScreen extends StatefulWidget {
   /// The farm to navigate to. Null when the destination is an ad-hoc pin — a
   /// location a seller shared in chat — in which case [farmPosition] is the
@@ -78,7 +62,7 @@ class FarmDirectionsScreen extends StatefulWidget {
   /// real crop the buyer is picking up.
   final String? listingId;
 
-  final Future<LatLng> Function() loadPosition;
+  final Future<LatLng?> Function() loadPosition;
   final Future<FarmProfileData> Function(String farmId) loadFarmProfile;
   final Future<Listing> Function(String listingId) loadListing;
   final Stream<LatLng> Function() positionStream;
@@ -107,7 +91,7 @@ class FarmDirectionsScreen extends StatefulWidget {
     this.farmPosition,
     this.farmName,
     this.listingId,
-    this.loadPosition = _defaultPosition,
+    this.loadPosition = LocationService.tryBuyerPosition,
     this.loadFarmProfile = FarmService.fetchFarmProfile,
     this.loadListing = ListingService.fetchListing,
     this.positionStream = _defaultPositionStream,
@@ -154,6 +138,7 @@ class _FarmDirectionsScreenState extends State<FarmDirectionsScreen>
   _Step _step = _Step.direction;
 
   LatLng _current = _fallback;
+  bool _hasOrigin = false;
   LatLng? _farmPos;
   String _farmName = '';
   FarmProfileData? _profile;
@@ -301,12 +286,23 @@ class _FarmDirectionsScreenState extends State<FarmDirectionsScreen>
     _initializing = true;
     _loading = true;
     _error = null;
+    _hasOrigin = false;
 
-    LatLng current = _fallback;
+    LatLng? current;
     try {
       current = await widget.loadPosition();
     } catch (_) {}
+    if (!mounted) return;
+    if (current == null) {
+      setState(() {
+        _initializing = false;
+        _loading = false;
+        _error = 'Driving distance unavailable. Turn on location and try again.';
+      });
+      return;
+    }
     _current = current;
+    _hasOrigin = true;
 
     var farmPos = widget.farmPosition;
     var farmName = widget.farmName ?? '';
@@ -1359,7 +1355,7 @@ class _FarmDirectionsScreenState extends State<FarmDirectionsScreen>
                       _manualUserMarker(_live)
                     else if (_step == _Step.journey)
                       _userMarker(_live)
-                    else
+                    else if (_hasOrigin)
                       _userMarker(_current),
                     if (_farmPos != null) _destinationMarker(_farmPos!),
                   ],

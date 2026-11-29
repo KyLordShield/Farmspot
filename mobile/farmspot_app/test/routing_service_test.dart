@@ -76,6 +76,49 @@ Map<String, dynamic> _osrmBody({
 }
 
 void main() {
+  test('returns road distances in destination order and preserves no route', () async {
+    final service = RoutingService(
+      client: MockClient((request) async {
+        expect(request.url.path, '/routed-car/table/v1/driving/123.87,10.31;123.78,10.38;123.82,10.37');
+        expect(request.url.queryParameters, {
+          'sources': '0',
+          'destinations': '1;2',
+          'annotations': 'distance',
+        });
+        return http.Response('{"code":"Ok","distances":[[33000,null]]}', 200);
+      }),
+    );
+    addTearDown(service.close);
+    expect(
+      await service.getDrivingDistances(const LatLng(10.31, 123.87), [
+        const LatLng(10.38, 123.78),
+        const LatLng(10.37, 123.82),
+      ]),
+      [33000.0, null],
+    );
+  });
+
+  test('uses the car route when the router does not support distance tables', () async {
+    final service = RoutingService(
+      minInterval: Duration.zero,
+      client: MockClient((request) async {
+        if (request.url.path.contains('/table/')) {
+          return http.Response('{"code":"NotImplemented"}', 400);
+        }
+        expect(request.url.path, contains('/routed-car/route/'));
+        expect(request.url.queryParameters['overview'], 'false');
+        return http.Response('{"code":"Ok","routes":[{"distance":33000,"duration":2300}]}', 200);
+      }),
+    );
+    addTearDown(service.close);
+    expect(
+      await service.getDrivingDistances(const LatLng(10.31, 123.87), [
+        const LatLng(10.38, 123.78),
+      ]),
+      [33000.0],
+    );
+  });
+
   group('getRoute', () {
     test('builds the routed-car URL (lon,lat order) and parses the route',
         () async {

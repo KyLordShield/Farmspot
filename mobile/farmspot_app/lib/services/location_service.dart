@@ -3,10 +3,7 @@ import 'dart:async';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-/// Buyers' location + straight-line "as the crow flies" distance helpers.
-/// The distance math is the same haversine-based `latlong2.Distance` the Map
-/// screen uses for its pins — reused here for the client-side "Nearest" sort
-/// on the search results grid. No backend call is made per sort toggle.
+/// Buyer GPS and straight-line distance utilities.
 class LocationService {
   /// Cebu City, used when GPS is unavailable or denied. Exposed as a constant
   /// so callers that must NOT block on a location lookup can anchor distance

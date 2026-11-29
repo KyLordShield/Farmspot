@@ -6,6 +6,7 @@ import '../models/farm_pin.dart';
 import '../services/session_state.dart';
 import '../services/farm_service.dart';
 import '../services/location_service.dart';
+import '../services/driving_distance_service.dart';
 import '../theme.dart';
 import '../widgets/home_widgets.dart';
 import '../widgets/seller_widgets.dart';
@@ -30,6 +31,7 @@ class MapScreen extends StatefulWidget {
   /// Resolve the buyer position (injectable for tests). Returns a GPS fix, or
   /// null when location is unavailable.
   final Future<LatLng?> Function() loadPosition;
+  final FarmDistanceLoader loadDrivingDistances;
 
   /// Injectable hook for "Directions": tests substitute this to capture the
   /// farm instead of pushing the real turn-by-turn screen (whose default
@@ -44,6 +46,7 @@ class MapScreen extends StatefulWidget {
     super.key,
     this.loadFarms = FarmService.fetchPublicFarms,
     this.loadPosition = LocationService.tryBuyerPosition,
+    this.loadDrivingDistances = DrivingDistanceService.forFarms,
     this.onDirectionsRequested,
     this.savedFarms,
   });
@@ -59,7 +62,10 @@ class _MapScreenState extends State<MapScreen>
 
   final List<FarmPin> _farms = [];
   FarmPin? _selectedFarm;
-  final Distance _distance = const Distance();
+  Map<String, double> _distances = const {};
+  int _distanceRequest = 0;
+  int _positionRequest = 0;
+  bool _routing = false;
   LatLng? _position;
   final double _initialZoom = 14;
   bool _loadingFarms = true;
@@ -82,6 +88,7 @@ class _MapScreenState extends State<MapScreen>
           ..addAll(farms);
         _loadingFarms = false;
       });
+      await _loadDrivingDistances();
     } catch (_) {
       if (!mounted) return;
       setState(() => _loadingFarms = false);
@@ -89,17 +96,19 @@ class _MapScreenState extends State<MapScreen>
   }
 
   Future<void> _loadPosition([BuildContext? mapContext]) async {
+    final request = ++_positionRequest;
     LatLng? position;
     try {
       position = await widget.loadPosition();
     } catch (_) {
       // The map can still show farms when the device cannot get a fix.
     }
-    if (!mounted) return;
+    if (!mounted || request != _positionRequest) return;
     setState(() {
-      _position = position ?? _position;
+      _position = position;
       _loadingPosition = false;
     });
+    _loadDrivingDistances();
     if (mapContext == null || !mapContext.mounted || _viewToggle != 1) return;
     final target = _position;
     if (target != null) {
@@ -109,6 +118,24 @@ class _MapScreenState extends State<MapScreen>
         const SnackBar(content: Text('Turn on location access and try again.')),
       );
     }
+  }
+
+  Future<void> _loadDrivingDistances() async {
+    final request = ++_distanceRequest;
+    final position = _position;
+    setState(() {
+      _distances = const {};
+      _routing = position != null && _farms.isNotEmpty;
+    });
+    if (!_routing || position == null) return;
+    final distances = await widget
+        .loadDrivingDistances(position, List.of(_farms))
+        .onError((_, _) => <String, double>{});
+    if (!mounted || request != _distanceRequest) return;
+    setState(() {
+      _distances = distances;
+      _routing = false;
+    });
   }
 
   void _handleNavTap(int i) {
@@ -170,19 +197,9 @@ class _MapScreenState extends State<MapScreen>
     );
   }
 
-  double _distanceKm(FarmPin farm) => _distance.as(
-    LengthUnit.Kilometer,
-    _position!,
-    LatLng(farm.latitude, farm.longitude),
-  );
-
-  String _distanceLabel(FarmPin farm) {
-    if (_position == null) return 'Distance unavailable';
-    final km = _distanceKm(farm);
-    if (km < 0.1) return 'under 100 m away';
-    if (km < 10) return '${km.toStringAsFixed(1)} km away';
-    return '${km.round()} km away';
-  }
+  String _distanceLabel(FarmPin farm) => _routing
+      ? 'Calculating driving distance…'
+      : DrivingDistanceService.label(_distances[farm.id]);
 
   @override
   Widget build(BuildContext context) {
@@ -377,13 +394,16 @@ class _MapScreenState extends State<MapScreen>
     }
     final ordered = [
       for (final farm in _farms)
-        (farm: farm, km: _position == null ? null : _distanceKm(farm)),
+        (farm: farm, km: _distances[farm.id]),
     ];
-    if (_position != null) {
+    if (_distances.isNotEmpty) {
       ordered.sort(
-        (a, b) => a.km!.compareTo(b.km!) != 0
-            ? a.km!.compareTo(b.km!)
-            : a.farm.name.compareTo(b.farm.name),
+        (a, b) {
+          final order = (a.km ?? double.infinity).compareTo(
+            b.km ?? double.infinity,
+          );
+          return order == 0 ? a.farm.name.compareTo(b.farm.name) : order;
+        },
       );
     }
     return ListView.builder(

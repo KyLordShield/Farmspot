@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,7 +39,13 @@ class _FakeFeed implements HomeFeedGateway {
   String? firstCategory;
   bool? firstPersonalized;
 
-  _FakeFeed({required this.pages, this.failingOncePages = const {}});
+  final Future<void>? firstPageReady;
+
+  _FakeFeed({
+    required this.pages,
+    this.failingOncePages = const {},
+    this.firstPageReady,
+  });
 
   @override
   Future<HomeFeedPage> fetchFeedPage({
@@ -53,6 +61,7 @@ class _FakeFeed implements HomeFeedGateway {
     if (page == 1) {
       firstCategory = category;
       firstPersonalized = personalized;
+      if (firstPageReady != null) await firstPageReady;
     }
     if (failingOncePages.contains(page)) {
       failingOncePages.remove(page);
@@ -126,12 +135,7 @@ Future<void> _pumpHome(WidgetTester tester, _FakeFeed feed) async {
 }
 
 Future<void> _settle(WidgetTester tester) async {
-  // The feed's first paint waits on the public-farm fetch and the buyer's
-  // position, and both are real async work — a socket and a platform channel.
-  // A testWidgets body runs under fake async, where neither can ever complete,
-  // so the wait has to happen inside runAsync or the feed stays a skeleton
-  // forever. Only that first step needs it: the fake gateway below is pure
-  // Dart, so later pages settle in the ordinary pump loop.
+  // Let the first paint and the independent location lookup advance.
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 100)),
   );
@@ -145,7 +149,8 @@ void main() {
   testWidgets('first load shows the ladder skeleton, then real cards', (
     tester,
   ) async {
-    final feed = _FakeFeed(pages: {1: _rows('A', 4)});
+    final firstPage = Completer<void>();
+    final feed = _FakeFeed(pages: {1: _rows('A', 4)}, firstPageReady: firstPage.future);
     await _pumpHome(tester, feed);
     await tester.pump();
 
@@ -154,6 +159,7 @@ void main() {
     expect(find.byType(CropCardSkeleton), findsWidgets);
     expect(find.byType(CropCard), findsNothing);
 
+    firstPage.complete();
     await _settle(tester);
 
     expect(find.byType(CropCardSkeleton), findsNothing);
