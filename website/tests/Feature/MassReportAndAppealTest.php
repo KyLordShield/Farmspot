@@ -546,8 +546,8 @@ class MassReportAndAppealTest extends TestCase
         $this->assertSame('ACTIVE', $user->USR_STATUS);
         $this->assertNull($user->USR_TAKEDOWN_REASON);
 
-        // Only the listings the takedown hid come back.
-        $this->assertSame('ACTIVE', $data['listing']->refresh()->LST_AVAILABILITY);
+        // Account approval does not undo a separate listing takedown.
+        $this->assertSame('REMOVED', $data['listing']->refresh()->LST_AVAILABILITY);
         $this->assertSame('REMOVED', $deleted->refresh()->LST_AVAILABILITY);
     }
 

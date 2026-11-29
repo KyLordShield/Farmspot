@@ -2,8 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\AccountAppealStatus;
 use Closure;
 use Illuminate\Http\Request;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -29,27 +31,12 @@ class EnsureAccountIsActive
 
         if ($user && $user->USR_STATUS !== 'ACTIVE') {
             // Kill the token that got in, so the block cannot be retried.
-            $user->currentAccessToken()?->delete();
-
-            if ($user->USR_STATUS === 'DEACTIVATED') {
-                if ($user->USR_TAKEDOWN_REASON !== null) {
-                    return response()->json([
-                        'message' => 'This account has been taken down.',
-                        'code' => 'ACCOUNT_TAKEN_DOWN',
-                        'reason' => $user->USR_TAKEDOWN_REASON,
-                    ], 403);
-                }
-
-                return response()->json([
-                    'message' => 'This account has been deactivated.',
-                    'code' => 'ACCOUNT_DEACTIVATED',
-                ], 403);
+            $token = $user->currentAccessToken();
+            if ($token instanceof PersonalAccessToken) {
+                $token->delete();
             }
 
-            return response()->json([
-                'message' => 'This account is pending verification.',
-                'code' => 'ACCOUNT_PENDING_VERIFICATION',
-            ], 403);
+            return response()->json(app(AccountAppealStatus::class)->refusal($user), 403);
         }
 
         return $next($request);

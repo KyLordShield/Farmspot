@@ -108,17 +108,36 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     if (result.statusCode == 403) {
-      // Taken down by an admin: unlike a plain deactivation this is appealable,
-      // so send them to the re-evaluation form instead of a dead-end alert. The
-      // email they typed is carried over; the password is re-entered there.
       if (result.isTakenDown) {
+        final ticket = result.appealToken;
+        if (ticket == null) {
+          showFarmAlert(
+            context,
+            type: FarmAlertType.warning,
+            title: 'Appeal Form Unavailable',
+            message: 'Could not open the appeal form. Try signing in again.',
+          );
+          return;
+        }
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => AccountAppealScreen(
               email: _emailController.text.trim(),
+              appealToken: ticket,
               takedownReason: result.reason,
+              deadline: result.appealDeadline,
             ),
           ),
+        );
+        return;
+      }
+
+      if (result.isAppealPending || result.isAppealLocked) {
+        showFarmAlert(
+          context,
+          type: FarmAlertType.info,
+          title: result.isAppealPending ? 'Appeal Under Review' : 'Account Locked',
+          message: result.message ?? 'Contact the Association for help.',
         );
         return;
       }

@@ -50,7 +50,7 @@ class SellerDirectoryController extends Controller
      */
     public function show(Request $request, $farmerId)
     {
-        $farmer = Farmer::with('buyer.user')->find($farmerId);
+        $farmer = Farmer::visibleInMarketplace()->with('buyer.user')->find($farmerId);
 
         if (! $farmer) {
             return response()->json([

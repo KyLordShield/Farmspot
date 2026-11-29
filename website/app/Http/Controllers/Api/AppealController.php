@@ -6,11 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Listing;
 use App\Models\ReviewRequest;
 use App\Models\User;
+use App\Services\AccountAppealStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
 /**
  * Appeal submission endpoints for mobile.
@@ -98,78 +98,71 @@ class AppealController extends Controller
     }
 
     /**
-     * Appeal a deactivated account. Authenticated by email + password (login
-     * was refused because the account is taken down).
+     * Appeal a suspended account using its appeal-only sign-in ticket.
      *
      * POST /api/appeals/account
      */
-    public function storeAccount(Request $request)
+    public function storeAccount(Request $request, AccountAppealStatus $status)
     {
-        $request->validate([
-            'email' => ['required', 'email'],
-            'password' => ['required', 'string'],
-            'reason' => ['nullable', 'string', 'max:2000'],
+        $data = $request->validate([
+            'appeal_token' => ['required_without:email', 'prohibits:email,password', 'string', 'max:1500'],
+            'email' => ['required_without:appeal_token', 'email'],
+            'password' => ['required_without:appeal_token', 'string'],
+            'reason' => ['required_with:appeal_token', 'nullable', 'string', 'max:2000'],
         ]);
 
-        // Throttle: prevent brute-force attempts against deactivated accounts.
-        $key = 'account_appeal:'.$request->ip().':'.Str::lower((string) $request->email);
-        $attempts = cache()->get($key, 0);
-        if ($attempts >= 5) {
-            return response()->json([
-                'message' => 'Too many attempts. Try again later.',
-            ], 429);
-        }
-        cache()->put($key, $attempts + 1, 60);
-
-        $user = User::where('USR_EMAIL', $request->email)->first();
-
-        if (! $user || ! Hash::check($request->password, $user->USR_PASSWORD)) {
-            return response()->json([
-                'message' => 'Invalid credentials.',
-            ], 401);
+        $ticket = isset($data['appeal_token']) ? $status->readTicket($data['appeal_token']) : null;
+        if (isset($data['appeal_token']) && $ticket === null) {
+            return $this->invalidAppealTicket();
         }
 
-        // Only a taken-down account (deactivated WITH a reason) may appeal.
-        if (! $user->isTakenDown()) {
-            return response()->json([
-                'message' => 'This account is not appealable.',
-            ], 403);
+        // Older mobile builds still authenticate the appeal with credentials.
+        $user = $ticket === null
+            ? User::where('USR_EMAIL', $data['email'])->first()
+            : User::find($ticket['user']);
+
+        if ($ticket === null && (! $user || ! Hash::check($data['password'], $user->USR_PASSWORD))) {
+            return response()->json(['message' => 'Invalid credentials.'], 401);
         }
 
-        // One pending appeal per target.
-        $latest = ReviewRequest::latestFor(ReviewRequest::TARGET_USER, $user->USR_ID);
-        if ($latest && $latest->isPending()) {
-            cache()->put($key, max(0, $attempts - 1), 60);
-            return response()->json([
-                'message' => 'There is already a pending appeal for this account.',
-            ], 422);
-        }
-
-        // Denial final until a new takedown.
-        if ($latest && $latest->RRQ_STATUS === ReviewRequest::STATUS_DENIED && $user->USR_TAKEDOWN_AT) {
-            if ($latest->RRQ_DECIDED_AT && $latest->RRQ_DECIDED_AT >= $user->USR_TAKEDOWN_AT) {
-                cache()->put($key, max(0, $attempts - 1), 60);
-                return response()->json([
-                    'message' => 'A previous appeal was denied for this takedown.',
-                ], 422);
+        return DB::transaction(function () use ($user, $data, $status, $ticket) {
+            $account = $user ? User::whereKey($user->getKey())->lockForUpdate()->first() : null;
+            $fingerprint = $ticket['fingerprint'] ?? ($user ? $status->fingerprint($user) : '');
+            if (! $account || ! hash_equals($fingerprint, $status->fingerprint($account))
+                || ($ticket !== null && $ticket['expires'] <= now()->timestamp)) {
+                return $this->invalidAppealTicket();
             }
-        }
+            if ($account->USR_ROLE !== 'GENERAL_USER' || ! $account->isTakenDown()) {
+                return response()->json(['message' => 'This account is not appealable.'], 403);
+            }
 
-        $appeal = ReviewRequest::create([
-            'RRQ_ID' => ReviewRequest::newId(),
-            'USR_ID' => $user->USR_ID,
-            'RRQ_TARGET_TYPE' => ReviewRequest::TARGET_USER,
-            'RRQ_TARGET_ID' => $user->USR_ID,
-            'RRQ_REASON' => $request->reason ?? null,
-            'RRQ_STATUS' => ReviewRequest::STATUS_PENDING,
-            'RRQ_CREATED_AT' => now(),
-        ]);
+            $state = $status->refusal($account);
+            if ($state['code'] !== 'ACCOUNT_TAKEN_DOWN') {
+                return response()->json($state, $state['code'] === 'ACCOUNT_APPEAL_EXPIRED' ? 403 : 422);
+            }
 
-        cache()->put($key, max(0, $attempts - 1), 60);
+            $appeal = ReviewRequest::create([
+                'RRQ_ID' => ReviewRequest::newId(),
+                'USR_ID' => $account->USR_ID,
+                'RRQ_TARGET_TYPE' => ReviewRequest::TARGET_USER,
+                'RRQ_TARGET_ID' => $account->USR_ID,
+                'RRQ_REASON' => $data['reason'] ?? null,
+                'RRQ_STATUS' => ReviewRequest::STATUS_PENDING,
+                'RRQ_CREATED_AT' => now(),
+            ]);
 
+            return response()->json([
+                'message' => 'Appeal submitted. Your account stays suspended until the appeal is approved.',
+                'appeal_id' => $appeal->RRQ_ID,
+            ], 201);
+        }, 3);
+    }
+
+    private function invalidAppealTicket()
+    {
         return response()->json([
-            'message' => 'Appeal submitted. An admin will review it.',
-            'appeal_id' => $appeal->RRQ_ID,
-        ], 201);
+            'code' => 'ACCOUNT_APPEAL_REAUTH_REQUIRED',
+            'message' => 'Sign in again to open a new appeal form.',
+        ], 401);
     }
 }

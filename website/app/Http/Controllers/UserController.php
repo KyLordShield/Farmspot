@@ -8,10 +8,12 @@ use App\Models\User;
 use App\Services\ModerationService;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rules\Password;
 
 class UserController extends Controller
@@ -173,28 +175,39 @@ class UserController extends Controller
         ]);
 
         $newStatus = $validated['USR_STATUS'];
+        [$user, $previousStatus] = DB::transaction(function () use ($id, $newStatus, $validated) {
+            $user = User::whereKey($id)->lockForUpdate()->firstOrFail();
+            $previousStatus = $user->USR_STATUS;
+            $updates = [
+                'USR_NAME' => $validated['USR_NAME'],
+                'USR_EMAIL' => $validated['USR_EMAIL'],
+                'USR_MOBILE_NUMBER' => $validated['USR_MOBILE_NUMBER'],
+                'USR_STATUS' => $newStatus,
+            ];
 
-        $user->update([
-            'USR_NAME' => $validated['USR_NAME'],
-            'USR_EMAIL' => $validated['USR_EMAIL'],
-            'USR_MOBILE_NUMBER' => $validated['USR_MOBILE_NUMBER'],
-            'USR_STATUS' => $newStatus,
-        ]);
+            if ($newStatus === 'DEACTIVATED' && $previousStatus !== 'DEACTIVATED') {
+                if (! isset($validated['USR_TAKEDOWN_REASON'])) {
+                    throw ValidationException::withMessages([
+                        'USR_TAKEDOWN_REASON' => 'A suspension reason is required.',
+                    ]);
+                }
+                $updates += [
+                    'USR_TAKEDOWN_REASON' => $validated['USR_TAKEDOWN_REASON'],
+                    'USR_TAKEDOWN_AT' => now(),
+                    'USR_HIDDEN_BY_TAKEDOWN' => true,
+                ];
+            }
 
-        if ($newStatus === 'DEACTIVATED' && $previousStatus !== 'DEACTIVATED') {
-            $user->update([
-                'USR_TAKEDOWN_REASON' => $validated['USR_TAKEDOWN_REASON'],
-                'USR_TAKEDOWN_AT' => now(),
-                'USR_HIDDEN_BY_TAKEDOWN' => true,
-            ]);
-            $user->tokens()->delete();
-        } elseif ($previousStatus === 'DEACTIVATED' && $newStatus === 'ACTIVE') {
-            // Reinstating from this panel is the same act as approving an
-            // appeal, so it goes through the same service: the takedown markers
-            // are cleared and only the listings the takedown hid come back.
-            // Sharing the code keeps the two doors from drifting apart.
-            app(ModerationService::class)->restoreAccount($user);
-        }
+            $user->update($updates);
+
+            if ($newStatus === 'DEACTIVATED' && $previousStatus !== 'DEACTIVATED') {
+                $user->tokens()->delete();
+            } elseif ($previousStatus === 'DEACTIVATED' && $newStatus === 'ACTIVE') {
+                app(ModerationService::class)->restoreAccount($user);
+            }
+
+            return [$user, $previousStatus];
+        }, 3);
 
         $this->notifyStatusChange($user, $previousStatus, $newStatus);
 
@@ -203,8 +216,6 @@ class UserController extends Controller
 
     public function destroy(Request $request, $id)
     {
-        $user = User::where('USR_ID', $id)->firstOrFail();
-
         // Same rule as the edit form: the quick deactivate button collects a
         // reason in its confirm dialog and posts it as a hidden field, so a
         // one-click deactivation is still an appealable takedown.
@@ -212,20 +223,21 @@ class UserController extends Controller
             'USR_TAKEDOWN_REASON' => ['required', 'string', 'max:500'],
         ]);
 
-        $previousStatus = $user->USR_STATUS;
+        [$user, $previousStatus] = DB::transaction(function () use ($id, $validated) {
+            $user = User::whereKey($id)->lockForUpdate()->firstOrFail();
+            $previousStatus = $user->USR_STATUS;
+            if ($previousStatus !== 'DEACTIVATED') {
+                $user->update([
+                    'USR_STATUS' => 'DEACTIVATED',
+                    'USR_TAKEDOWN_REASON' => $validated['USR_TAKEDOWN_REASON'],
+                    'USR_TAKEDOWN_AT' => now(),
+                    'USR_HIDDEN_BY_TAKEDOWN' => true,
+                ]);
+                $user->tokens()->delete();
+            }
 
-        $user->update([
-            'USR_STATUS' => 'DEACTIVATED',
-            'USR_TAKEDOWN_REASON' => $validated['USR_TAKEDOWN_REASON'],
-            'USR_TAKEDOWN_AT' => now(),
-            'USR_HIDDEN_BY_TAKEDOWN' => true,
-        ]);
-
-        // If a user is being deactivated, they must not stay signed in on any
-        // device. Setting USR_STATUS alone blocks the next login, but tokens
-        // issued before this call would still work — which is the exact reason
-        // the report action also revokes them.
-        $user->tokens()->delete();
+            return [$user, $previousStatus];
+        }, 3);
 
         $this->notifyStatusChange($user, $previousStatus, 'DEACTIVATED');
 
@@ -263,12 +275,12 @@ class UserController extends Controller
 
         if ($newStatus === 'DEACTIVATED') {
             $type = 'ACCOUNT_SUSPENDED';
-            $title = 'Your account was deactivated';
+            $title = 'Your account was suspended';
             // When the deactivation carries a reason it is an appealable
             // takedown, so the message points at the re-evaluation instead of
             // sending the person to the Association first.
             $body = $user->USR_TAKEDOWN_REASON !== null
-                ? 'Reason: '.$user->USR_TAKEDOWN_REASON.' You can request a re-evaluation from the login screen.'
+                ? 'Reason: '.$user->USR_TAKEDOWN_REASON.' Sign in within 72 hours of suspension to submit an appeal.'
                 : 'Please contact your Association Secretary for help.';
         } elseif ($previousStatus === 'DEACTIVATED' && $newStatus === 'ACTIVE') {
             $type = 'ACCOUNT_REACTIVATED';

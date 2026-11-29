@@ -94,11 +94,26 @@ class RoutingService {
   }) =>
       _requestRoute(from: from, to: to, profile: profile, includeDetails: true);
 
+  /// On departure, prefer a comparable route with more travel on mapped
+  /// motorways or Philippine numbered routes. The regular car route remains
+  /// the fallback and is used for live rerouting.
+  Future<RoutePlan?> getPreferredDrivingRoute({
+    required LatLng from,
+    required LatLng to,
+  }) => _requestRoute(
+    from: from,
+    to: to,
+    profile: 'car',
+    includeDetails: true,
+    preferMainRoads: true,
+  );
+
   Future<RoutePlan?> _requestRoute({
     required LatLng from,
     required LatLng to,
     required String profile,
     required bool includeDetails,
+    bool preferMainRoads = false,
   }) async {
     final provider = profile == 'foot' ? 'foot' : 'car';
     // OSRM wants {lon},{lat};{lon},{lat} — longitude first.
@@ -111,6 +126,7 @@ class RoutingService {
             'overview': includeDetails ? 'full' : 'false',
             'geometries': 'geojson',
             'steps': includeDetails ? 'true' : 'false',
+            if (preferMainRoads) 'alternatives': 'true',
           },
         );
     try {
@@ -121,7 +137,9 @@ class RoutingService {
       if (response.statusCode != 200) return null;
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) return null;
-      return parseRouteResponse(decoded);
+      return preferMainRoads
+          ? _selectMainRoadRoute(decoded)
+          : parseRouteResponse(decoded);
     } catch (_) {
       return null;
     }
@@ -133,6 +151,10 @@ class RoutingService {
     LatLng from,
     List<LatLng> destinations,
   ) async {
+    if (destinations.length == 1) {
+      return [await _getDrivingDistance(from, destinations.single)];
+    }
+
     final distances = <double?>[];
     const batchSize = 50;
     for (var start = 0; start < destinations.length; start += batchSize) {
@@ -166,17 +188,19 @@ class RoutingService {
       final response = await _client
           .get(uri, headers: _headers())
           .timeout(_timeout);
+      if (response.statusCode == 404 || response.statusCode == 501) {
+        return _getIndividualDrivingDistances(from, destinations);
+      }
       final data = jsonDecode(response.body);
-      if (data is Map && data['code'] == 'NotImplemented') {
-        return [
-          for (final to in destinations)
-            (await _requestRoute(
-              from: from,
-              to: to,
-              profile: 'car',
-              includeDetails: false,
-            ))?.distanceMeters,
-        ];
+      if (data is Map &&
+          const {
+            'NotImplemented',
+            'InvalidOptions',
+            'NoSegment',
+            'NoTable',
+            'TooBig',
+          }.contains(data['code'])) {
+        return _getIndividualDrivingDistances(from, destinations);
       }
       if (response.statusCode == 200 && data is Map && data['code'] == 'Ok') {
         final matrix = data['distances'];
@@ -189,12 +213,28 @@ class RoutingService {
             }).toList();
           }
         }
+        return _getIndividualDrivingDistances(from, destinations);
       }
     } catch (_) {
       // Surface an unavailable route when the provider cannot be reached.
     }
     return List<double?>.filled(destinations.length, null);
   }
+
+  Future<double?> _getDrivingDistance(LatLng from, LatLng to) async =>
+      (await _requestRoute(
+        from: from,
+        to: to,
+        profile: 'car',
+        includeDetails: false,
+      ))?.distanceMeters;
+
+  Future<List<double?>> _getIndividualDrivingDistances(
+    LatLng from,
+    List<LatLng> destinations,
+  ) async => [
+    for (final to in destinations) await _getDrivingDistance(from, to),
+  ];
 
   Future<void> close() async => _client.close();
 
@@ -222,7 +262,76 @@ class RoutingService {
     if (routes is! List || routes.isEmpty) return null;
     final route = routes.first;
     if (route is! Map<String, dynamic>) return null;
+    return _parseRoute(route);
+  }
 
+  static RoutePlan? _selectMainRoadRoute(Map<String, dynamic> data) {
+    final routes = data['routes'];
+    if (routes is! List || routes.isEmpty) return null;
+    final first = routes.first;
+    if (first is! Map<String, dynamic>) return null;
+    final baseline = _parseRoute(first);
+    if (baseline == null) return null;
+    var selected = baseline;
+    var bestShare = _mainRoadShare(first, baseline);
+    for (final alternative
+        in routes.skip(1).whereType<Map<String, dynamic>>()) {
+      final plan = _parseRoute(alternative);
+      if (plan == null ||
+          plan.geometry.length < 2 ||
+          (!baseline.hasFerry && plan.hasFerry) ||
+          plan.durationSeconds > baseline.durationSeconds * 1.2 + 60) {
+        continue;
+      }
+      final share = _mainRoadShare(alternative, plan);
+      if (share > bestShare) {
+        selected = plan;
+        bestShare = share;
+      }
+    }
+    return selected;
+  }
+
+  static final _numberedRoad = RegExp(
+    r'^(?:AH|N|E)?[0-9]{1,4}[A-Z]?$',
+    caseSensitive: false,
+  );
+
+  static double _mainRoadShare(Map<String, dynamic> route, RoutePlan plan) {
+    if (plan.distanceMeters == 0) return 0;
+    final legs = route['legs'];
+    if (legs is! List) return 0;
+    var mainRoadMeters = 0.0;
+    for (final leg in legs.whereType<Map>()) {
+      final steps = leg['steps'];
+      if (steps is! List) continue;
+      for (final step in steps.whereType<Map>()) {
+        if (step['mode'] == 'ferry') continue;
+        final refs = step['ref'];
+        final intersections = step['intersections'];
+        final numbered =
+            refs is String &&
+            refs.split(';').any((ref) => _numberedRoad.hasMatch(ref.trim()));
+        // Use the start of the step, so a motorway at the next junction does
+        // not count the approach road as a motorway.
+        final first = intersections is List && intersections.isNotEmpty
+            ? intersections.first
+            : null;
+        final classes = first is Map ? first['classes'] : null;
+        final motorway = classes is List && classes.contains('motorway');
+        final meters = step['distance'];
+        if ((numbered || motorway) &&
+            meters is num &&
+            meters.isFinite &&
+            meters > 0) {
+          mainRoadMeters += meters.toDouble();
+        }
+      }
+    }
+    return mainRoadMeters / plan.distanceMeters;
+  }
+
+  static RoutePlan? _parseRoute(Map<String, dynamic> route) {
     final distance = (route['distance'] as num?)?.toDouble();
     final duration = (route['duration'] as num?)?.toDouble();
     if (distance == null ||

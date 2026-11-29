@@ -100,7 +100,7 @@ class ListingController extends Controller
             return response()->json(['matches' => []]);
         }
 
-        $query = Listing::query()
+        $query = Listing::visibleInMarketplace()
             ->where('LST_AVAILABILITY', 'ACTIVE')
             ->where('LST_STATUS', '!=', 'NOT_AVAILABLE')
             ->when($terms, function ($query, $terms) {
@@ -289,7 +289,7 @@ class ListingController extends Controller
             'method' => ['required', 'in:CALL,SMS'],
         ]);
 
-        $listing = Listing::find($listingId);
+        $listing = Listing::visibleInMarketplace()->find($listingId);
 
         if (! $listing) {
             return response()->json([
@@ -323,6 +323,7 @@ class ListingController extends Controller
     public function show($id)
     {
         $listing = Listing::with(['farm', 'category', 'farmer.buyer.user', 'photos'])
+            ->visibleInMarketplace()
             ->withRatingSummary()
             ->where('LST_AVAILABILITY', 'ACTIVE')
             ->where('LST_STATUS', '!=', 'NOT_AVAILABLE')

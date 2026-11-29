@@ -50,7 +50,7 @@ trait SearchHelpers
             return [];
         }
 
-        $rows = Listing::query()
+        $rows = Listing::visibleInMarketplace()
             ->where('LST_AVAILABILITY', 'ACTIVE')
             ->where('LST_STATUS', '!=', 'NOT_AVAILABLE')
             ->whereHas('farm', function ($query) {

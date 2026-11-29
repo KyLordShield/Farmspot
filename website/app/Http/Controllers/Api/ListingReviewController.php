@@ -75,7 +75,7 @@ class ListingReviewController extends Controller
      */
     public function index(Request $request, $listingId)
     {
-        $listing = Listing::find($listingId);
+        $listing = Listing::visibleInMarketplace()->find($listingId);
 
         if (! $listing) {
             return response()->json(['message' => 'Listing not found.'], 404);

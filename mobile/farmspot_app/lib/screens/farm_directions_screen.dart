@@ -350,7 +350,7 @@ class _FarmDirectionsScreenState extends State<FarmDirectionsScreen>
 
     final results = await Future.wait([
       _routing.getRoute(from: _current, to: farmPos, profile: 'foot'),
-      _routing.getRoute(from: _current, to: farmPos, profile: 'car'),
+      _routing.getPreferredDrivingRoute(from: _current, to: farmPos),
     ]);
     if (!mounted) return;
 

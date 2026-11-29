@@ -81,7 +81,7 @@
                         $accountAction = in_array($option['action'], ['ACCOUNT_DEACTIVATED', 'FARMER_ACCOUNT_DEACTIVATED', 'SELLER_DEACTIVATED'], true);
                         $confirmation = $accountAction ? 'Deactivate '.$option['subject'].'?' : $option['button'].'?';
                         $consequence = match ($option['action']) {
-                            'ACCOUNT_DEACTIVATED', 'FARMER_ACCOUNT_DEACTIVATED', 'SELLER_DEACTIVATED' => 'The account will be signed out and lose access to FarmSpot.',
+                            'ACCOUNT_DEACTIVATED', 'FARMER_ACCOUNT_DEACTIVATED', 'SELLER_DEACTIVATED' => 'The account will be signed out and suspended. Any farms and listings it owns will be hidden from buyers. The user has 72 hours to appeal from the sign-in screen.',
                             'LISTING_TAKEN_DOWN' => 'The listing will be removed from the marketplace.',
                             'FARMER_LISTINGS_TAKEN_DOWN' => 'The seller’s listings will be removed from the marketplace.',
                             'MESSAGE_HIDDEN' => 'The reported message will be hidden.',

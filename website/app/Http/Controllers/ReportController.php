@@ -13,8 +13,10 @@ use App\Services\ModerationService;
 use App\Services\NotificationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class ReportController extends Controller
 {
@@ -532,6 +534,23 @@ class ReportController extends Controller
         // The report the action was hung on gets the specific outcome...
         $this->notifyReporter($report, $record, applied: true);
 
+        if (str_ends_with($action, 'DEACTIVATED')) {
+            $account = $this->subjectFor($report, $action);
+            if ($account?->USR_ROLE === 'GENERAL_USER') {
+                try {
+                    app(NotificationService::class)->notify(
+                        $account->USR_ID,
+                        'ACCOUNT_SUSPENDED',
+                        'Your account was suspended',
+                        'Reason: '.$note.' Sign in within 72 hours of suspension to submit an appeal.',
+                        $record->RAC_ID,
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('[notifications] Account suspension notice failed', ['usr_id' => $account->USR_ID]);
+                }
+            }
+        }
+
         // ...and the rest of the cluster's reporters get one update each,
         // pointing at their own report.
         foreach ($siblingReporters as $usrId => $rptId) {
@@ -926,17 +945,23 @@ class ReportController extends Controller
      */
     private function deactivateAccount(User $user, ?string $reason): array
     {
-        $previous = ['USR_STATUS' => $user->USR_STATUS];
+        return DB::transaction(function () use ($user, $reason) {
+            $account = User::whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $previous = ['USR_STATUS' => $account->USR_STATUS];
+            if ($account->USR_STATUS === 'DEACTIVATED') {
+                throw ValidationException::withMessages(['note' => 'This account is already suspended or locked.']);
+            }
 
-        $user->update([
-            'USR_STATUS' => 'DEACTIVATED',
-            'USR_TAKEDOWN_REASON' => $reason,
-            'USR_TAKEDOWN_AT' => now(),
-            'USR_HIDDEN_BY_TAKEDOWN' => true,
-        ]);
-        $user->tokens()->delete();
+            $account->update([
+                'USR_STATUS' => 'DEACTIVATED',
+                'USR_TAKEDOWN_REASON' => $reason,
+                'USR_TAKEDOWN_AT' => now(),
+                'USR_HIDDEN_BY_TAKEDOWN' => true,
+            ]);
+            $account->tokens()->delete();
 
-        return $previous;
+            return $previous;
+        }, 3);
     }
 
     private function hideMessage(Message $message): array

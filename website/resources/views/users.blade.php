@@ -176,8 +176,8 @@
 
                             <form method="POST" action="{{ route('users.destroy', $user->USR_ID) }}"
                                   class="d-inline"
-                                  data-confirm-title="Deactivate user?"
-                                  data-confirm-text="Are you sure you want to deactivate {{ $user->USR_NAME }}? This removes their access until an admin re-activates it."
+                                  data-confirm-title="Suspend user?"
+                                  data-confirm-text="{{ $user->USR_NAME }} will be signed out and has 72 hours to appeal from the sign-in screen. Their farms and listings stay hidden while the account is suspended."
                                   data-confirm-input="USR_TAKEDOWN_REASON"
                                   data-confirm-input-label="Reason for deactivation"
                                   data-confirm-tone="danger">

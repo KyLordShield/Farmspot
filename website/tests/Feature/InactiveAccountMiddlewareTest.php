@@ -67,6 +67,7 @@ class InactiveAccountMiddlewareTest extends TestCase
     {
         $user = $this->makeUser('DEACTIVATED', [
             'USR_TAKEDOWN_REASON' => 'Repeated fake listings',
+            'USR_TAKEDOWN_AT' => now(),
         ]);
         $token = $user->createToken('their phone')->plainTextToken;
 

@@ -24,9 +24,13 @@ void main() {
           await Future<void>.delayed(const Duration(seconds: 31));
           expect((await FarmService.fetchPublicFarms()).single.id, 'FARM01');
           expect(requestCount, 3);
+          expect(await FarmService.fetchLatestPublicFarms(), isEmpty);
+          expect(await FarmService.fetchPublicFarms(), isEmpty);
+          expect(requestCount, 4);
         },
         () => MockClient((_) async {
           requestCount++;
+          if (requestCount == 4) return http.Response('{"farms":[]}', 200);
           return requestCount == 1
               ? http.Response('unavailable', 503)
               : http.Response(

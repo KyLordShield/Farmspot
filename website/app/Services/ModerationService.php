@@ -159,12 +159,8 @@ class ModerationService
     }
 
     /**
-     * Reactivate an account and bring back only the listings the takedown hid.
-     *
-     * The LST_HIDDEN_BY_TAKEDOWN marker is the whole point: a farmer who had
-     * already deleted some listings for their own reasons must not have those
-     * resurrected when their account comes back. Only rows an admin removal put
-     * into REMOVED are restored.
+     * Reactivate an account. Marketplace queries will include its farms and
+     * listings again wherever their own visibility rules allow them.
      */
     public function restoreAccount(User $user): void
     {
@@ -174,16 +170,5 @@ class ModerationService
             'USR_TAKEDOWN_AT' => null,
             'USR_HIDDEN_BY_TAKEDOWN' => false,
         ])->save();
-
-        $farmerId = $user->buyer?->farmer?->FMR_ID;
-
-        if (! $farmerId) {
-            return;
-        }
-
-        Listing::where('FMR_ID', $farmerId)
-            ->where('LST_HIDDEN_BY_TAKEDOWN', true)
-            ->get()
-            ->each(fn (Listing $listing) => $this->restoreListing($listing));
     }
 }

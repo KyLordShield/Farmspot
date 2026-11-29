@@ -19,6 +19,12 @@ class Listing extends Model
 
     protected $guarded = [];
 
+    public function scopeVisibleInMarketplace(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('farmer', fn (Builder $farmer) =>
+            $farmer->withSuspendedAccount());
+    }
+
     public function farmer()
     {
         return $this->belongsTo(Farmer::class, 'FMR_ID', 'FMR_ID');

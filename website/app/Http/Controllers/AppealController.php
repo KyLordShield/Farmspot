@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\ReviewRequest;
+use App\Models\User;
+use App\Services\AccountAppealStatus;
 use App\Services\ModerationService;
+use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -75,12 +78,12 @@ class AppealController extends Controller
 
         try {
             DB::transaction(function () use ($appeal, $validated, $request) {
+                [$appeal, $account] = $this->lockPendingAppeal($appeal);
                 if ($appeal->RRQ_TARGET_TYPE === ReviewRequest::TARGET_LISTING) {
                     $listing = $appeal->listing()->firstOrFail();
                     $this->moderation->restoreListing($listing);
                     $targets = $this->moderation->targetsForListing($listing->LST_ID);
                 } else {
-                    $account = $appeal->account()->firstOrFail();
                     $this->moderation->restoreAccount($account);
                     $targets = $this->moderation->targetsForUser($account);
                 }
@@ -113,6 +116,8 @@ class AppealController extends Controller
             });
 
             return redirect()->route('appeals')->with('success', 'Appeal approved and target restored.');
+        } catch (DomainException $e) {
+            return redirect()->route('appeals.show', $id)->with('error', $e->getMessage());
         } catch (\Throwable $e) {
             Log::error('[appeals] approve failed', ['rrq_id' => $id, 'message' => $e->getMessage()]);
 
@@ -138,11 +143,11 @@ class AppealController extends Controller
 
         try {
             DB::transaction(function () use ($appeal, $validated, $request) {
+                [$appeal, $account] = $this->lockPendingAppeal($appeal);
                 if ($appeal->RRQ_TARGET_TYPE === ReviewRequest::TARGET_LISTING) {
                     $listing = $appeal->listing()->firstOrFail();
                     $targets = $this->moderation->targetsForListing($listing->LST_ID);
                 } else {
-                    $account = $appeal->account()->firstOrFail();
                     $targets = $this->moderation->targetsForUser($account);
                 }
 
@@ -173,11 +178,32 @@ class AppealController extends Controller
             });
 
             return redirect()->route('appeals')->with('success', 'Appeal denied.');
+        } catch (DomainException $e) {
+            return redirect()->route('appeals.show', $id)->with('error', $e->getMessage());
         } catch (\Throwable $e) {
             Log::error('[appeals] deny failed', ['rrq_id' => $id, 'message' => $e->getMessage()]);
 
             return redirect()->route('appeals.show', $id)->with('error', 'Could not deny the appeal. Please try again.');
         }
+    }
+
+    /** @return array{ReviewRequest, ?User} */
+    private function lockPendingAppeal(ReviewRequest $appeal): array
+    {
+        // Account submissions take the user lock before checking appeal state.
+        $account = $appeal->RRQ_TARGET_TYPE === ReviewRequest::TARGET_USER
+            ? $appeal->account()->lockForUpdate()->firstOrFail()
+            : null;
+        $locked = ReviewRequest::whereKey($appeal->getKey())->lockForUpdate()->firstOrFail();
+
+        if (! $locked->isPending()) {
+            throw new DomainException('This appeal has already been decided.');
+        }
+        if ($account && ! app(AccountAppealStatus::class)->belongsToCurrentTakedown($account, $locked)) {
+            throw new DomainException('This appeal is for an earlier suspension.');
+        }
+
+        return [$locked, $account];
     }
 
     /**

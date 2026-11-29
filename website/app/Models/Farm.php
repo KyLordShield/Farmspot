@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Farm extends Model
@@ -17,6 +18,12 @@ class Farm extends Model
     public $timestamps = false;
 
     protected $guarded = [];
+
+    public function scopeVisibleInMarketplace(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('farmer', fn (Builder $farmer) =>
+            $farmer->withSuspendedAccount());
+    }
 
     public function farmer()
     {

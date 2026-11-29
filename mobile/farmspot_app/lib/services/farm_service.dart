@@ -241,14 +241,18 @@ class FarmService {
   /// decimal lat/lng strings into doubles. Failure-tolerant like [getFarms]:
   /// returns an empty list on any failure so the map degrades gracefully
   /// (showing just the buyer's own position) instead of crashing.
-  static Future<List<FarmPin>> fetchPublicFarms() {
+  static Future<List<FarmPin>> fetchPublicFarms({bool refresh = false}) {
     final cached = _publicFarmCache;
-    if (cached != null &&
+    if (!refresh &&
+        cached != null &&
         _publicFarmCacheAge.elapsed < _publicFarmCacheLifetime) {
       return Future.value(List.of(cached));
     }
     return (_publicFarmRequest ??= _refreshPublicFarms()).then(List.of);
   }
+
+  static Future<List<FarmPin>> fetchLatestPublicFarms() =>
+      fetchPublicFarms(refresh: true);
 
   static Future<List<FarmPin>> _refreshPublicFarms() async {
     try {

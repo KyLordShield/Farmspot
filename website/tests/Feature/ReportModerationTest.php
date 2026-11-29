@@ -526,7 +526,7 @@ class ReportModerationTest extends TestCase
             'email' => strtolower($listing['user']->USR_ID).'@test.local',
             'password' => 'password123',
         ])->assertStatus(403)
-            ->assertJsonPath('message', 'This account has been taken down.')
+            ->assertJsonPath('message', 'This account is suspended. You have 72 hours from suspension to submit an appeal.')
             ->assertJsonPath('code', 'ACCOUNT_TAKEN_DOWN')
             ->assertJsonPath('reason', 'Test reason');
 

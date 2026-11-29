@@ -24,6 +24,8 @@ class AuthLoginResult {
   final bool isNetworkError;
   final String? code;
   final String? reason;
+  final DateTime? appealDeadline;
+  final String? appealToken;
 
   const AuthLoginResult({
     required this.success,
@@ -32,10 +34,17 @@ class AuthLoginResult {
     this.isNetworkError = false,
     this.code,
     this.reason,
+    this.appealDeadline,
+    this.appealToken,
   });
 
   /// True when the account was taken down by an admin and may be appealed.
   bool get isTakenDown => code == 'ACCOUNT_TAKEN_DOWN';
+
+  bool get isAppealPending => code == 'ACCOUNT_APPEAL_PENDING';
+
+  bool get isAppealLocked =>
+      code == 'ACCOUNT_APPEAL_EXPIRED' || code == 'ACCOUNT_APPEAL_DENIED';
 
   /// True when the account is deactivated without a takedown reason: no appeal
   /// path, only "contact the Association".
@@ -177,6 +186,8 @@ class AuthService {
         message: data['message'] as String?,
         code: data['code'] as String?,
         reason: data['reason'] as String?,
+        appealDeadline: DateTime.tryParse(data['appeal_deadline'] as String? ?? ''),
+        appealToken: data['appeal_token'] as String?,
       );
     } on TimeoutException {
       debugPrint('AuthService.attemptLogin: request timed out.');
@@ -202,16 +213,9 @@ class AuthService {
     }
   }
 
-  /// Submits a re-evaluation request for a taken-down account.
-  ///
-  /// Login was refused, so there is no token: the account is proven by the
-  /// same email + password the user just tried. The backend throttles this hard
-  /// (per IP + email) and only accepts an account that is actually taken down
-  /// with a reason. Returns a [AuthLoginResult] so callers reuse the same
-  /// network/`message` handling as login; [code] carries `appeal_id` on success.
+  /// Submits an appeal using the short-lived ticket issued at sign-in.
   static Future<AuthLoginResult> submitAccountAppeal({
-    required String email,
-    required String password,
+    required String appealToken,
     required String reason,
   }) async {
     try {
@@ -220,8 +224,7 @@ class AuthService {
             Uri.parse('$baseUrl/appeals/account'),
             headers: {'Accept': 'application/json'},
             body: {
-              'email': email.trim(),
-              'password': password,
+              'appeal_token': appealToken,
               'reason': reason.trim(),
             },
           )
@@ -240,7 +243,7 @@ class AuthService {
       return AuthLoginResult(
         success: false,
         statusCode: response.statusCode,
-        message: data['message'] as String?,
+        message: _firstFieldError(data) ?? data['message'] as String?,
         code: data['code'] as String?,
       );
     } on TimeoutException {

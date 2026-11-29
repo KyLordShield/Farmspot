@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Farmer extends Model
@@ -17,6 +18,18 @@ class Farmer extends Model
     public $timestamps = false;
 
     protected $guarded = [];
+
+    public function scopeWithSuspendedAccount(Builder $query): Builder
+    {
+        return $query->whereHas('buyer.user', fn (Builder $user) =>
+            $user->where('USR_STATUS', 'DEACTIVATED'));
+    }
+
+    public function scopeVisibleInMarketplace(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('buyer.user', fn (Builder $user) =>
+            $user->where('USR_STATUS', 'DEACTIVATED'));
+    }
 
     public function buyer()
     {

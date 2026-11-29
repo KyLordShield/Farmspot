@@ -136,12 +136,15 @@
                         <div class="user-details-wide">
                             <dt>Deactivation Reason</dt>
                             <dd>{{ $user->USR_TAKEDOWN_REASON }}
-                                <div class="user-details-note">Shown to the user at sign-in; they can request a re-evaluation.</div>
+                                <div class="user-details-note">Shown at sign-in. Appeals must be submitted within 72 hours of suspension.</div>
                             </dd>
                         </div>
                     @endif
                     @if($user->USR_TAKEDOWN_AT)
                         <div><dt>Deactivated At</dt><dd>{{ $formatDate($user->USR_TAKEDOWN_AT) }}</dd></div>
+                        @if($user->isTakenDown())
+                            <div><dt>Appeal Deadline</dt><dd>{{ $formatDate(app(\App\Services\AccountAppealStatus::class)->deadline($user)) }}</dd></div>
+                        @endif
                     @endif
                 </dl>
             </section>

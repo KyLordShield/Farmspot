@@ -47,9 +47,8 @@ Route::post('/forgot-password', [PasswordResetController::class, 'requestCode'])
 Route::post('/reset-password', [PasswordResetController::class, 'resetPassword'])
     ->middleware('throttle:5,1');
 
-// Appeals (public for account; listing appeals require auth below). The account
-// appeal checks email+password and is heavily throttled to stop someone fishing
-// for which deactivated emails exist or guessing passwords against a known email.
+// Account appeals use an appeal-only sign-in ticket (or credentials for older
+// apps). Listing appeals use the regular authenticated route below.
 Route::post('/appeals/account', [\App\Http\Controllers\Api\AppealController::class, 'storeAccount'])
     ->middleware('throttle:5,1');
 

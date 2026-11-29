@@ -62,7 +62,7 @@ class SearchController extends Controller
      */
     private function cropSuggestions(string $search, int $limit): array
     {
-        $listings = Listing::with('category')
+        $listings = Listing::visibleInMarketplace()->with('category')
             ->where('LST_AVAILABILITY', 'ACTIVE')
             ->where('LST_STATUS', '!=', 'NOT_AVAILABLE')
             ->where(fn ($query) => $this->applyKeyword($query, $search))
@@ -101,7 +101,7 @@ class SearchController extends Controller
      */
     private function farmsMatching(string $search, int $limit): array
     {
-        return Farm::with(['photos' => fn ($query) => $query->orderBy('FPHOTO_UPLOADED_AT')])
+        return Farm::visibleInMarketplace()->with(['photos' => fn ($query) => $query->orderBy('FPHOTO_UPLOADED_AT')])
             ->withCount([
                 'listings as active_listings_count' => function ($query) {
                     $query->where('LST_STATUS', 'AVAILABLE_NOW')

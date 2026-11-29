@@ -213,6 +213,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
   /// and the screen must not print a "within 15 km" claim or a near/far split
   /// derived from distances that have not arrived yet.
   bool _locating = false;
+  bool _hasMatchingPins = false;
 
   Map<String, int> _nextPages = const {};
   bool _loadingMore = false;
@@ -282,6 +283,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
       if (!mounted) return;
       setState(() {
         _appendPages(pages);
+        _hasDrivingDistances = _distances.keys.any(_resultFarmIds.contains);
         _loadingMore = false;
       });
     } catch (_) {
@@ -546,7 +548,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
       // waits on a dialog is a grid the buyer never sees until they answer it.
       // So results render now with no distances, and [_applyBuyerPosition] fills
       // them in when the lookup settles.
-      final positionLookup = widget.loadBuyerPosition();
+      final positionLookup = widget.loadBuyerPosition().onError((_, _) => null);
       final farms = await farmsFuture;
       final categories = await categoriesFuture;
 
@@ -589,9 +591,48 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
     if (!mounted) return;
     setState(() {
       _distances = distances;
-      _hasDrivingDistances = distances.isNotEmpty;
+      final ids = _resultFarmIds;
+      _hasMatchingPins = farms.any((farm) => ids.contains(farm.id));
+      _hasDrivingDistances = distances.keys.any(ids.contains);
       _locating = false;
     });
+  }
+
+  Set<String?> get _resultFarmIds => {
+    for (final row in _rows) row.listing.farmId,
+    for (final row in _imageResults) row.listing.farmId,
+  };
+
+  Future<void> _retryDrivingDistances() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    final position = widget.loadBuyerPosition().onError((_, _) => null);
+    final farms = await widget.loadFarms().onError((_, _) => <FarmPin>[]);
+    await _applyBuyerPosition(await position, farms);
+  }
+
+  Widget _drivingDistanceNotice() {
+    final String message;
+    if (_locating) {
+      message = 'Calculating driving distances…';
+    } else if (_buyerPosition == null) {
+      message = 'Turn on your location to calculate driving distances.';
+    } else if (!_hasMatchingPins) {
+      message = 'No public farm pins were found for these results.';
+    } else {
+      message = 'A driving route could not be found for these results.';
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _ImageSearchNote(message),
+        if (!_locating)
+          TextButton(
+            onPressed: _retryDrivingDistances,
+            child: const Text('Retry driving distances'),
+          ),
+      ],
+    );
   }
 
   /// Narrow by category and the selected availability. Keep all fetched rows
@@ -1090,12 +1131,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
         children.add(const SizedBox(height: 14));
         children.add(_resultGrid(rows.map(_itemFor).toList(growable: false)));
       } else if (!_hasDrivingDistances && other.isNotEmpty) {
-        children.add(
-          const Text(
-            'Driving distances are unavailable. Showing all results.',
-            style: TextStyle(color: Colors.black54, fontSize: 13),
-          ),
-        );
+        children.add(_drivingDistanceNotice());
         children.add(const SizedBox(height: 14));
         children.add(_buildSectionHeader('All results'));
         children.add(const SizedBox(height: 10));
@@ -1213,11 +1249,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen>
     // inventing them from the fallback city.
     if (!ordering.hasLocation) {
       children.add(const SizedBox(height: 8));
-      children.add(
-        const _ImageSearchNote(
-          'Driving distances are unavailable. Check location access or try again.',
-        ),
-      );
+      children.add(_drivingDistanceNotice());
       children.add(const SizedBox(height: 6));
       if (ordering.inRange.isEmpty) {
         children.add(_buildImageEmptyState());

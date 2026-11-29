@@ -127,6 +127,12 @@ class _TrackingRouting extends RoutingService {
   final List<String> calls = <String>[];
 
   @override
+  Future<RoutePlan?> getPreferredDrivingRoute({
+    required LatLng from,
+    required LatLng to,
+  }) => getRoute(from: from, to: to, profile: 'car');
+
+  @override
   Future<RoutePlan?> getRoute({
     required LatLng from,
     required LatLng to,

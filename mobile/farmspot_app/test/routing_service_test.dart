@@ -99,14 +99,19 @@ void main() {
   });
 
   test('uses the car route when the router does not support distance tables', () async {
+    var tableRequests = 0;
     final service = RoutingService(
       minInterval: Duration.zero,
       client: MockClient((request) async {
         if (request.url.path.contains('/table/')) {
-          return http.Response('{"code":"NotImplemented"}', 400);
+          tableRequests++;
+          return http.Response('{"code":"NoSegment"}', 400);
         }
         expect(request.url.path, contains('/routed-car/route/'));
         expect(request.url.queryParameters['overview'], 'false');
+        if (request.url.path.endsWith('123.82,10.37')) {
+          return http.Response('{"code":"NoSegment"}', 400);
+        }
         return http.Response('{"code":"Ok","routes":[{"distance":33000,"duration":2300}]}', 200);
       }),
     );
@@ -114,9 +119,49 @@ void main() {
     expect(
       await service.getDrivingDistances(const LatLng(10.31, 123.87), [
         const LatLng(10.38, 123.78),
+        const LatLng(10.37, 123.82),
       ]),
-      [33000.0],
+      [33000.0, null],
     );
+    expect(tableRequests, 1);
+  });
+
+  test('prefers a comparable numbered road on departure only', () async {
+    Map<String, dynamic> route(num distance, num duration, {String? ref}) => {
+      'distance': distance,
+      'duration': duration,
+      'geometry': {
+        'coordinates': [[123.87, 10.31], [123.78, 10.38]],
+      },
+      'legs': [
+        {
+          'steps': [
+            {
+              'distance': distance,
+              if (ref != null) 'ref': ref,
+            },
+          ],
+        },
+      ],
+    };
+    final service = RoutingService(
+      minInterval: Duration.zero,
+      client: MockClient((request) async => http.Response(jsonEncode({
+        'code': 'Ok',
+        'routes': [
+          route(30000, 2000),
+          if (request.url.queryParameters['alternatives'] == 'true') ...[
+            route(44000, 3000, ref: 'AH26'),
+            route(33000, 2200, ref: 'N8'),
+          ],
+        ],
+      }), 200)),
+    );
+    addTearDown(service.close);
+    const from = LatLng(10.31, 123.87);
+    const to = LatLng(10.38, 123.78);
+    expect((await service.getPreferredDrivingRoute(from: from, to: to))?.distanceMeters, 33000);
+    expect((await service.getRoute(from: from, to: to, profile: 'car'))?.distanceMeters, 30000);
   });
 
   group('getRoute', () {

@@ -389,7 +389,7 @@ void main() {
       );
 
       expect(
-        find.text('Driving distances are unavailable. Check location access or try again.'),
+        find.text('Turn on your location to calculate driving distances.'),
         findsOneWidget,
       );
       // No divider, and no distances at all.
@@ -471,7 +471,7 @@ void main() {
       expect(_description('A Farm'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(
-        find.text('Driving distances are unavailable. Check location access or try again.'),
+        find.text('Turn on your location to calculate driving distances.'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

@@ -436,7 +436,7 @@ void main() {
 
       expect(find.text('Bayan Farm'), findsOneWidget);
       // Pending is not "denied": neither a denial message nor a radius claim.
-      expect(find.text('Driving distances are unavailable. Showing all results.'), findsNothing);
+      expect(find.text('Retry driving distances'), findsNothing);
       expect(find.textContaining('within'), findsNothing);
 
       pending.complete(_userPos);
@@ -444,6 +444,32 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('1.0 km by road'), findsOneWidget);
+    });
+
+    testWidgets('a route failure can retry without losing search results', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(390, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var attempts = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: SearchResultsScreen(
+          query: 'Carrots',
+          loadResults: (_) async => [
+            _listing('L1', 'Carrots', 'Bayan Farm', farmId: 'F1'),
+          ],
+          loadFarms: () async => [_pin('F1', 10.38, 123.78)],
+          loadBuyerPosition: () async => _userPos,
+          loadDrivingDistances: (_, _) async => ++attempts == 1 ? {} : {'F1': 33.0},
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Bayan Farm'), findsOneWidget);
+      expect(find.text('A driving route could not be found for these results.'), findsOneWidget);
+      await tester.tap(find.text('Retry driving distances'));
+      await tester.pumpAndSettle();
+      expect(find.text('33.0 km by road'), findsOneWidget);
     });
 
     testWidgets('image-search merges alias terms (kamatis + tomato) into one '

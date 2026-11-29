@@ -96,7 +96,8 @@ class InsightsController extends Controller
      */
     private function byCategory(): array
     {
-        $rows = Listing::join('crop_category', 'listing.CAT_ID', '=', 'crop_category.CAT_ID')
+        $rows = Listing::visibleInMarketplace()
+            ->join('crop_category', 'listing.CAT_ID', '=', 'crop_category.CAT_ID')
             ->whereIn('LST_STATUS', ['AVAILABLE_NOW', 'SOON_TO_HARVEST'])
             ->selectRaw('crop_category.CAT_NAME as category, COUNT(*) as listing_count')
             ->groupBy('category')

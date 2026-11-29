@@ -238,7 +238,7 @@ class FarmController extends Controller
             ->groupBy('listing.FRM_ID')
             ->selectRaw('listing.FRM_ID, AVG(LRV_RATING) as rating_average, COUNT(*) as rating_count');
 
-        $farms = Farm::with([
+        $farms = Farm::visibleInMarketplace()->with([
             'photos' => fn ($query) => $query->orderBy('FPHOTO_UPLOADED_AT'),
         ])
             ->select('farm.*', 'ratings.rating_average', 'ratings.rating_count')
@@ -294,7 +294,7 @@ class FarmController extends Controller
         // farmer.buyer.user is loaded so formatFarm can name the seller and
         // hand the app the farmer id it needs to report them. A farm can belong
         // to a seller who is no longer an active farmer, so both are nullable.
-        $farm = Farm::with(['photos', 'farmer.buyer.user'])->find($farmId);
+        $farm = Farm::visibleInMarketplace()->with(['photos', 'farmer.buyer.user'])->find($farmId);
 
         if (! $farm) {
             return response()->json([
@@ -640,7 +640,7 @@ class FarmController extends Controller
      */
     public function logVisit(Request $request, $farmId)
     {
-        $farm = Farm::find($farmId);
+        $farm = Farm::visibleInMarketplace()->find($farmId);
 
         if (! $farm) {
             return response()->json([

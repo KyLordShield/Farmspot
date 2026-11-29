@@ -44,7 +44,7 @@ class MapScreen extends StatefulWidget {
 
   const MapScreen({
     super.key,
-    this.loadFarms = FarmService.fetchPublicFarms,
+    this.loadFarms = FarmService.fetchLatestPublicFarms,
     this.loadPosition = LocationService.tryBuyerPosition,
     this.loadDrivingDistances = DrivingDistanceService.forFarms,
     this.onDirectionsRequested,

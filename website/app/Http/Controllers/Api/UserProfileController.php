@@ -39,6 +39,9 @@ class UserProfileController extends Controller
         }
 
         $farmer = $user->buyer?->farmer;
+        if ($farmer && $user->USR_STATUS === 'DEACTIVATED') {
+            return response()->json(['message' => 'User not found.'], 404);
+        }
 
         $farms = collect();
         $rating = null;
