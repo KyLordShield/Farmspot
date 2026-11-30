@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\PendingRegistration;
 use App\Services\AccountAppealStatus;
 use App\Rules\PersonName;
 use App\Services\LegalPolicies;
@@ -30,9 +31,17 @@ class AuthController extends Controller
             'USR_EMAIL' => ['required', 'email', 'max:200', 'unique:user,USR_EMAIL'],
             'USR_PASSWORD' => ['required', 'confirmed', Password::min(8)->mixedCase()->numbers()],
             'USR_MOBILE_NUMBER' => ['bail', 'required', 'string', MobileNumber::PATTERN, 'unique:user,USR_MOBILE_NUMBER'],
+            'registration_token' => ['required', 'string', 'size:64'],
             // Optional — the buyer can skip it, and existing test flows don't send it.
             'address' => ['nullable', 'string', 'max:'.InputLimits::ADDRESS],
         ], MobileNumber::messages('USR_MOBILE_NUMBER'));
+
+        $pending = PendingRegistration::where('PRG_AUTH_HASH', hash('sha256', $validated['registration_token']))->lockForUpdate()->first();
+        if (! $pending || ! $pending->PRG_VERIFIED_AT || ! $pending->PRG_AUTH_EXPIRES_AT?->isFuture()
+            || $pending->PRG_NAME !== $validated['USR_NAME'] || $pending->PRG_EMAIL !== $validated['USR_EMAIL']
+            || $pending->PRG_MOBILE_NUMBER !== $validated['USR_MOBILE_NUMBER']) {
+            return response()->json(['message' => 'Mobile verification is required before registration.'], 422);
+        }
 
         $legal = app(LegalPolicies::class);
         $acceptLegal = $legal->validateRegistration($request);
@@ -41,7 +50,7 @@ class AuthController extends Controller
             $id = strtoupper(Str::random(6));
         } while (User::where('USR_ID', $id)->exists());
 
-        $user = DB::transaction(function () use ($id, $validated, $legal, $acceptLegal) {
+        $user = DB::transaction(function () use ($id, $validated, $legal, $acceptLegal, $pending) {
             $user = User::create([
                 'USR_ID' => $id,
                 'USR_NAME' => $validated['USR_NAME'],
@@ -58,6 +67,7 @@ class AuthController extends Controller
             if ($acceptLegal) {
                 $legal->record($user->USR_ID, ['terms', 'privacy']);
             }
+            $pending->delete();
 
             return $user;
         });

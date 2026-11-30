@@ -73,24 +73,35 @@ class AuthRegisterResult {
 
 /// Outcome of asking for a reset code.
 ///
-/// [debugCode] is only ever non-null when the backend runs with
-/// APP_ENV=local and PASSWORD_RESET_EXPOSE_CODE=true. It exists so the flow can
-/// be tested before Gmail SMTP is configured; the forgot-password screen shows it
-/// in an obvious "local only" banner rather than pretending it was emailed.
+/// The API never returns the OTP. It is delivered only through the account's
+/// registered mobile number.
 class PasswordResetRequestResult {
   final bool success;
   final int? statusCode;
   final String? message;
   final bool isNetworkError;
-  final String? debugCode;
 
   const PasswordResetRequestResult({
     required this.success,
     this.statusCode,
     this.message,
     this.isNetworkError = false,
-    this.debugCode,
   });
+}
+
+class PasswordResetVerificationResult {
+  final bool success;
+  final int? statusCode;
+  final String? message;
+  final bool isNetworkError;
+  final String? resetToken;
+
+  const PasswordResetVerificationResult({required this.success, this.statusCode, this.message, this.isNetworkError = false, this.resetToken});
+}
+
+class RegistrationOtpResult {
+  final bool success; final int? statusCode; final String? message; final bool isNetworkError; final String? token;
+  const RegistrationOtpResult({required this.success, this.statusCode, this.message, this.isNetworkError = false, this.token});
 }
 
 class AuthService {
@@ -273,6 +284,7 @@ class AuthService {
     required String mobileNumber,
     String? address,
     Map<String, String>? legalAcceptance,
+    required String registrationToken,
     http.Client? client,
   }) async {
     try {
@@ -287,6 +299,7 @@ class AuthService {
               'USR_MOBILE_NUMBER': mobileNumber,
               if (address != null) 'address': address.trim(),
               if (legalAcceptance != null) ...legalAcceptance,
+              'registration_token': registrationToken,
             },
           )
           .timeout(const Duration(seconds: 15));
@@ -333,6 +346,16 @@ class AuthService {
       debugPrint('AuthService.attemptRegister: unexpected error: $e');
       return AuthRegisterResult(success: false);
     }
+  }
+
+  static Future<RegistrationOtpResult> requestRegistrationOtp({required String name, required String email, required String mobileNumber, String? address}) async {
+    try { final r = await http.post(Uri.parse('$baseUrl/registration/otp'), headers: {'Accept':'application/json'}, body: {'USR_NAME':name,'USR_EMAIL':email,'USR_MOBILE_NUMBER':mobileNumber,if(address != null) 'address':address}).timeout(const Duration(seconds: 15)); final d=jsonDecode(r.body); return RegistrationOtpResult(success:r.statusCode==200,statusCode:r.statusCode,message:d['message'] as String?,token:d['registration_session'] as String?); } on TimeoutException { return const RegistrationOtpResult(success:false,isNetworkError:true); } on SocketException { return const RegistrationOtpResult(success:false,isNetworkError:true); } catch (_) { return const RegistrationOtpResult(success:false); }
+  }
+  static Future<RegistrationOtpResult> verifyRegistrationOtp(String session, String code) async {
+    try { final r=await http.post(Uri.parse('$baseUrl/registration/otp/verify'),headers:{'Accept':'application/json'},body:{'registration_session':session,'code':code}).timeout(const Duration(seconds:15)); final d=jsonDecode(r.body); return RegistrationOtpResult(success:r.statusCode==200,statusCode:r.statusCode,message:d['message'] as String?,token:d['registration_token'] as String?); } on TimeoutException{return const RegistrationOtpResult(success:false,isNetworkError:true);} on SocketException{return const RegistrationOtpResult(success:false,isNetworkError:true);} catch(_){return const RegistrationOtpResult(success:false);}
+  }
+  static Future<RegistrationOtpResult> resendRegistrationOtp(String session) async {
+    try { final r=await http.post(Uri.parse('$baseUrl/registration/otp/resend'),headers:{'Accept':'application/json'},body:{'registration_session':session}).timeout(const Duration(seconds:15)); final d=jsonDecode(r.body); return RegistrationOtpResult(success:r.statusCode==200,statusCode:r.statusCode,message:d['message'] as String?); } on TimeoutException{return const RegistrationOtpResult(success:false,isNetworkError:true);} on SocketException{return const RegistrationOtpResult(success:false,isNetworkError:true);} catch(_){return const RegistrationOtpResult(success:false);}
   }
 
   /// Attempts registration. Returns null on success, or an error message string
@@ -893,22 +916,19 @@ class AuthService {
   // decision (docs/admin_audit_report.md, S1); these routes only ever serve
   // GENERAL_USER accounts.
 
-  /// Asks the API to email a 6-digit code to [email].
+  /// Asks the API to SMS a 6-digit code to the account's registered number.
   ///
-  /// Deliberately reports the same success for known and unknown addresses so
-  /// the screen cannot be used to discover which emails have accounts - the
-  /// backend does the same. [PasswordResetRequestResult] carries [debugCode]
-  /// which the backend only fills when APP_ENV=local and
-  /// PASSWORD_RESET_EXPOSE_CODE=true, i.e. while SMTP is still being set up.
+  /// Deliberately reports the same success for known and unknown numbers so
+  /// the screen cannot be used to discover which mobile numbers have accounts.
   static Future<PasswordResetRequestResult> requestPasswordResetCode(
-    String email,
+    String mobileNumber,
   ) async {
     try {
       final response = await http
           .post(
             Uri.parse('$baseUrl/forgot-password'),
             headers: {'Accept': 'application/json'},
-            body: {'email': email},
+            body: {'mobile_number': mobileNumber},
           )
           .timeout(const Duration(seconds: 15));
 
@@ -918,7 +938,6 @@ class AuthService {
         return PasswordResetRequestResult(
           success: true,
           message: data['message'] as String?,
-          debugCode: data['debug_code'] as String?,
         );
       }
 
@@ -942,7 +961,18 @@ class AuthService {
     }
   }
 
-  /// Completes the reset with the emailed [code] and the new [password].
+  static Future<PasswordResetVerificationResult> verifyPasswordResetCode({required String mobileNumber, required String code}) async {
+    try {
+      final response = await http.post(Uri.parse('$baseUrl/forgot-password/verify'), headers: {'Accept': 'application/json'}, body: {'mobile_number': mobileNumber, 'code': code}).timeout(const Duration(seconds: 15));
+      final data = jsonDecode(response.body);
+      return PasswordResetVerificationResult(success: response.statusCode == 200, statusCode: response.statusCode, message: data['message'] as String?, resetToken: data['reset_token'] as String?);
+    } on TimeoutException { return const PasswordResetVerificationResult(success: false, isNetworkError: true); }
+    on SocketException { return const PasswordResetVerificationResult(success: false, isNetworkError: true); }
+    on http.ClientException { return const PasswordResetVerificationResult(success: false, isNetworkError: true); }
+    catch (_) { return const PasswordResetVerificationResult(success: false); }
+  }
+
+  /// Completes the reset with a server-issued post-verification authorization.
   ///
   /// The code is normalised here (spaces and dashes stripped, lowercased) so the
   /// user can paste `123 456` straight out of the email. A successful reset
@@ -953,20 +983,18 @@ class AuthService {
   /// already-used / too-many-attempts so the user knows whether to request a
   /// fresh code instead of guessing again.
   static Future<AuthLoginResult> resetPasswordWithCode({
-    required String email,
-    required String code,
+    required String mobileNumber,
+    required String resetToken,
     required String password,
   }) async {
-    final normalizedCode = code.replaceAll(RegExp(r'[\s-]'), '').toLowerCase();
-
     try {
       final response = await http
           .post(
             Uri.parse('$baseUrl/reset-password'),
             headers: {'Accept': 'application/json'},
             body: {
-              'email': email,
-              'code': normalizedCode,
+              'mobile_number': mobileNumber,
+              'reset_token': resetToken,
               'password': password,
               'password_confirmation': password,
             },
