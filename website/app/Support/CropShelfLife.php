@@ -31,8 +31,7 @@ final class CropShelfLife
         [$label, $days] = match ([$crop, $condition]) {
             ['kamatis', 'tomato_unripe'] => ['Looks unripe', 7],
             ['kamatis', 'tomato_ripe'] => ['Looks ripe', 4],
-            ['chili', 'chili_unripe'] => ['Looks unripe', 21],
-            ['chili', 'chili_ripe'] => ['Looks ripe', 14],
+            ['chili', 'chili_ripe'] => ['Looks ripe', 3],
             ['cabbage', 'cabbage_fresh'] => ['Looks fresh', 21],
             ['lettuce', 'lettuce_fresh'] => ['Looks fresh', 7],
             default => [null, null],
@@ -46,11 +45,10 @@ final class CropShelfLife
     {
         return match (self::detectorName($name)) {
             'kamatis' => 5,
-            'lettuce', 'cucumber', 'bok_choy' => 7,
-            'green_bean' => 8,
+            'lettuce', 'cucumber', 'chayote' => 7,
+            'bok_choy', 'green_bean', 'chili' => 3,
             'carrot' => 10,
-            'chili', 'cabbage' => 21,
-            'chayote' => 30,
+            'cabbage' => 21,
             default => 3,
         };
     }

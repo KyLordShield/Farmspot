@@ -8,21 +8,23 @@ String? cropShelfLife(String? name) {
     'cucumber' ||
     'cucumbers' ||
     'pipino' ||
+    'chayote' ||
+    'chayotes' ||
+    'sayote' => 'About 7 days',
     'bok choy' ||
     'pechay' ||
-    'pak choi' => 'About 7 days',
-    'green bean' || 'green beans' || 'baguio beans' => 'About 8 days',
-    'carrot' || 'carrots' => 'About 10 days',
+    'pak choi' ||
+    'green bean' ||
+    'green beans' ||
+    'baguio beans' ||
     'chili' ||
     'chilis' ||
     'chilies' ||
     'chilli' ||
     'chillies' ||
-    'sili' ||
-    'cabbage' ||
-    'cabbages' ||
-    'repolyo' => 'About 21 days',
-    'chayote' || 'chayotes' || 'sayote' => 'About 30 days',
+    'sili' => 'About 3 days',
+    'carrot' || 'carrots' => 'About 10 days',
+    'cabbage' || 'cabbages' || 'repolyo' => 'About 21 days',
     _ => null,
   };
 }

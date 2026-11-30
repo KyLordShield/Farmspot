@@ -654,7 +654,7 @@ class SelectableOptionTile extends StatelessWidget {
   final String subtitle;
   final TextStyle? subtitleStyle;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const SelectableOptionTile({
     super.key,

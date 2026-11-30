@@ -34,14 +34,14 @@ class RenewalCropVerifierTest extends TestCase
         $this->assertSame(10, CropShelfLife::days('Carrot'));
     }
 
-    public function test_accepted_chili_stages_produce_different_estimates(): void
+    public function test_ripe_chili_uses_three_days_and_unripe_uses_the_default(): void
     {
         Http::fake(['scanner.test/*' => Http::sequence()
             ->push(['detections' => [['name' => 'chili', 'condition' => 'chili_unripe']]])
             ->push(['detections' => [['name' => 'chili', 'condition' => 'chili_ripe']]])]);
 
         $this->assertSame(
-            ['photos.0' => 21, 'photos.1' => 14],
+            ['photos.0' => null, 'photos.1' => 3],
             (new RenewalCropVerifier)->verify($this->photos(), 'chili'),
         );
     }

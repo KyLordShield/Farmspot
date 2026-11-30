@@ -242,6 +242,9 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(find.text('When will this crop be available?'), findsOneWidget);
+    await tester.tap(find.text('Available Now'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Crop photo'), findsOneWidget);
@@ -267,7 +270,10 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Available Now'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       for (var i = 0; i < attempts.length; i++) {
         expect(captures, i + 1);
         expect(scans, i + 1);
@@ -292,6 +298,48 @@ void main() {
         tester.widget<TextField>(find.byType(TextField).first).readOnly,
         isTrue,
       );
+    },
+  );
+
+  testWidgets(
+    'upcoming crop can use the photo and select Potato after two misses',
+    (tester) async {
+      var captures = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AddCropScreen(
+            isFirstCrop: true,
+            farmId: 'FARM01',
+            openCameraOnStart: true,
+            loadCategories: () async => [
+              CropCategory(
+                id: 'ROOT',
+                name: 'Root crops',
+                cropNames: ['potato'],
+              ),
+            ],
+            selectPhotos: (_) async => [photo(++captures)],
+            moderatePhotos: (_, photos) async => photos,
+            detectCrops: (_) async => [],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Soon to Harvest'));
+      await tester.pumpAndSettle();
+      expect(captures, 2);
+      await tester.ensureVisible(find.text('Potato'));
+      await tester.tap(find.text('Potato'));
+      await tester.pumpAndSettle();
+      expect(find.text('Potato'), findsOneWidget);
+      expect(find.text('1/5 photos'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('EXPECTED HARVEST DATE'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Pick a date'), findsOneWidget);
+      expect(find.text('Available Now'), findsNothing);
     },
   );
 

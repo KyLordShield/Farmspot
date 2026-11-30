@@ -115,6 +115,7 @@ class _AddCropScreenState extends State<AddCropScreen> {
       'Bok Choy',
       'Bok choy for stir-fries, noodle dishes, and soups.',
     ),
+    'potato': ('Potato', 'Potatoes for soups, stews, and everyday cooking.'),
     'carrot': (
       'Carrot',
       'Carrots for crunchy snacks, salads, soups, and stews.',
@@ -123,11 +124,15 @@ class _AddCropScreenState extends State<AddCropScreen> {
 
   bool _scanningCrop = false;
   bool _openingCamera = false;
+  bool _choosingListingMode = false;
   bool _checkingPhoto = false;
   bool _matchingPhotos = false;
   bool _choosingCrop = false;
   XFile? _detectedPhoto;
   DetectedCrop? _selectedDetection;
+  int _upcomingScanAttempts = 0;
+
+  bool get _locksNewListingMode => widget.openCameraOnStart && !_isEditing;
   DetectedCrop? _confirmedUpcomingDetection;
   String? _scanMessage;
   String? _suggestedDescription;
@@ -211,6 +216,69 @@ class _AddCropScreenState extends State<AddCropScreen> {
       _status = AvailabilityStatus.availableNow;
       _harvestDate = null;
       _confirmedUpcomingDetection = null;
+    });
+  }
+
+  Future<void> _startCropListing() async {
+    final mode = await showDialog<AvailabilityStatus>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('When will this crop be available?'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () =>
+                Navigator.pop(context, AvailabilityStatus.availableNow),
+            child: const Text('Available Now'),
+          ),
+          SimpleDialogOption(
+            onPressed: () =>
+                Navigator.pop(context, AvailabilityStatus.soonToHarvest),
+            child: const Text('Soon to Harvest'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (mode == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _status = mode;
+      _choosingListingMode = false;
+    });
+    await _captureCropPhoto(PhotoLimits.listing);
+  }
+
+  int? get _daysFromTransplant =>
+      switch (_cropKeyForName(_cropLabelCtrl.text)) {
+        'kamatis' => 60, // Philippine DA Tomato Production Guide (55–65 DAT).
+        'cabbage' => 58, // DA–ATI Cabbage Production Guide (55–60 DAT).
+        _ => null,
+      };
+
+  Future<void> _suggestFromTransplantDate() async {
+    final days = _daysFromTransplant;
+    if (days == null) return;
+    final planted = await showDatePicker(
+      context: context,
+      helpText: 'Select transplant date',
+      initialDate: DateUtils.addDaysToDate(_today, -days),
+      firstDate: DateUtils.addDaysToDate(_today, -365),
+      lastDate: _today,
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+    );
+    if (!mounted || planted == null) return;
+    final suggested = DateUtils.addDaysToDate(planted, days);
+    setState(() {
+      if (suggested.isBefore(_today) || suggested.isAfter(_lastHarvestDate)) {
+        _submitError =
+            'The guide’s date is outside the listing window. Pick the expected date for this batch.';
+        return;
+      }
+      _harvestDate = suggested;
+      _harvestDateSuggested = true;
+      _submitError = null;
     });
   }
 
@@ -335,8 +403,7 @@ class _AddCropScreenState extends State<AddCropScreen> {
     if (accepted.isEmpty) return;
 
     final crop =
-        _selectedDetection?.name ??
-        _cropKeyForName(widget.existingListing?.cropIcon);
+        _selectedDetection?.name ?? _cropKeyForName(_cropLabelCtrl.text);
     if (crop == null) {
       setState(
         () => _scanMessage = 'The scanner cannot verify photos for this crop.',
@@ -404,28 +471,46 @@ class _AddCropScreenState extends State<AddCropScreen> {
 
     String? message;
     try {
-      final detections = await widget.detectCrops(photo);
+      final upcoming =
+          _locksNewListingMode && _status == AvailabilityStatus.soonToHarvest;
+      if (upcoming) _upcomingScanAttempts++;
+      List<DetectedCrop> detections;
+      try {
+        detections = await widget.detectCrops(photo);
+      } on ImageDetectException catch (error) {
+        detections = [];
+        message = error.message;
+      } catch (_) {
+        detections = [];
+        message = 'Could not scan this photo.';
+      }
       if (!mounted || !_newPhotos.contains(photo)) return;
       final options = {
         for (final detection in detections)
           if (_cropDetails.containsKey(detection.name)) detection.name,
       }.toList();
-      if (options.isEmpty) {
-        message = 'No supported crop detected.';
+      if (options.isEmpty && (!upcoming || _upcomingScanAttempts < 2)) {
+        message ??= 'No supported crop detected. Try another photo.';
         return;
       }
-      if (options.length > 1) setState(() => _choosingCrop = true);
+
+      if (options.length != 1) setState(() => _choosingCrop = true);
       final crop = options.length == 1
           ? options.single
-          : await _chooseCrop(options);
+          : await _chooseCrop(
+              options.isEmpty ? _cropDetails.keys.toList() : options,
+            );
       if (!mounted || !_newPhotos.contains(photo)) return;
       if (crop == null) {
         message = 'No crop selected.';
         return;
       }
       final (name, description) = _cropDetails[crop]!;
+      message = null;
       _detectedPhoto = photo;
-      _selectedDetection = detections.firstWhere((item) => item.name == crop);
+      _selectedDetection = detections
+          .where((item) => item.name == crop)
+          .firstOrNull;
       _markedNewIndex = _newPhotos.indexOf(photo);
       _cropLabelCtrl.text = name;
       if (_status == AvailabilityStatus.soonToHarvest &&
@@ -543,9 +628,9 @@ class _AddCropScreenState extends State<AddCropScreen> {
     }
     _loadCategories();
     if (!_isEditing && widget.openCameraOnStart) {
-      _openingCamera = true;
+      _choosingListingMode = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _captureCropPhoto(PhotoLimits.listing);
+        if (mounted) _startCropListing();
       });
     }
   }
@@ -694,6 +779,11 @@ class _AddCropScreenState extends State<AddCropScreen> {
         _detectedPhoto = null;
         _selectedDetection = null;
         _confirmedUpcomingDetection = null;
+        if (_locksNewListingMode) {
+          _harvestDate = null;
+          _harvestDateSuggested = false;
+          _upcomingScanAttempts = 0;
+        }
         _scanMessage = null;
         _cropLabelCtrl.clear();
         if (_descCtrl.text == _suggestedDescription) _descCtrl.clear();
@@ -788,7 +878,7 @@ class _AddCropScreenState extends State<AddCropScreen> {
       return;
     }
 
-    if (_status == AvailabilityStatus.soonToHarvest) {
+    if (!_locksNewListingMode && _status == AvailabilityStatus.soonToHarvest) {
       if (!await _confirmUpcomingCrop() || !mounted || _isSubmitting) return;
     }
 
@@ -914,7 +1004,7 @@ class _AddCropScreenState extends State<AddCropScreen> {
           _selectedCategoryIndex != _baselineCategoryIndex;
     }
     return _cropLabelCtrl.text.trim().isNotEmpty ||
-        _status != AvailabilityStatus.availableNow ||
+        (!_locksNewListingMode && _status != AvailabilityStatus.availableNow) ||
         _harvestDate != null ||
         _newPhotos.isNotEmpty ||
         _descCtrl.text.trim().isNotEmpty ||
@@ -1103,6 +1193,7 @@ class _AddCropScreenState extends State<AddCropScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_choosingListingMode) return const Scaffold();
     if (_openingCamera || _checkingPhoto || _scanningCrop || _matchingPhotos) {
       final (title, detail) = _openingCamera
           ? ('Opening camera', 'Get the crop in the frame.')
@@ -1368,30 +1459,34 @@ class _AddCropScreenState extends State<AddCropScreen> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  const FieldLabel('SET AVAILABILITY STATUS'),
-                  SelectableOptionTile(
-                    icon: Icons.check_circle_outline,
-                    title: 'Available Now',
-                    subtitle: _availableNowSubtitle,
-                    subtitleStyle: const TextStyle(
-                      fontSize: 13,
-                      color: Colors.black87,
-                      height: 1.35,
+                  const FieldLabel('AVAILABILITY'),
+                  if (!_locksNewListingMode ||
+                      _status == AvailabilityStatus.availableNow)
+                    SelectableOptionTile(
+                      icon: Icons.check_circle_outline,
+                      title: 'Available Now',
+                      subtitle: _availableNowSubtitle,
+                      subtitleStyle: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.black87,
+                        height: 1.35,
+                      ),
+                      selected: _status == AvailabilityStatus.availableNow,
+                      onTap: _locksNewListingMode ? null : _setAvailableNow,
                     ),
-                    selected: _status == AvailabilityStatus.availableNow,
-                    onTap: _setAvailableNow,
-                  ),
-                  SelectableOptionTile(
-                    icon: Icons.schedule,
-                    title: 'Soon to Harvest',
-                    subtitle:
-                        _status == AvailabilityStatus.soonToHarvest &&
-                            _harvestDate != null
-                        ? 'Ready around ${_formatDate(_harvestDate!)}'
-                        : "Let buyers know it's coming",
-                    selected: _status == AvailabilityStatus.soonToHarvest,
-                    onTap: _selectSoonToHarvest,
-                  ),
+                  if (!_locksNewListingMode ||
+                      _status == AvailabilityStatus.soonToHarvest)
+                    SelectableOptionTile(
+                      icon: Icons.schedule,
+                      title: 'Soon to Harvest',
+                      subtitle:
+                          _status == AvailabilityStatus.soonToHarvest &&
+                              _harvestDate != null
+                          ? 'Ready around ${_formatDate(_harvestDate!)}'
+                          : "Let buyers know it's coming",
+                      selected: _status == AvailabilityStatus.soonToHarvest,
+                      onTap: _locksNewListingMode ? null : _selectSoonToHarvest,
+                    ),
                   // "Not Available" is only offered while editing: a brand new
                   // crop is added either available or soon to harvest.
                   if (_isEditing)
@@ -1407,7 +1502,15 @@ class _AddCropScreenState extends State<AddCropScreen> {
                     ),
                   if (_status == AvailabilityStatus.soonToHarvest) ...[
                     const SizedBox(height: 18),
-                    const FieldLabel('HARVEST DATE'),
+                    const FieldLabel('EXPECTED HARVEST DATE'),
+                    if (_locksNewListingMode && _daysFromTransplant != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: _suggestFromTransplantDate,
+                          child: const Text('Suggest from transplant date'),
+                        ),
+                      ),
                     SelectableOptionTile(
                       icon: Icons.calendar_today_outlined,
                       title: _harvestDate != null
