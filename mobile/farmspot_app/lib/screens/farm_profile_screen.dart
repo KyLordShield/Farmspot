@@ -117,7 +117,12 @@ class _FarmProfileScreenState extends State<FarmProfileScreen> {
     final lng = profile.longitude;
     if (lat == null || lng == null || _computedDistance != null) return;
     setState(() => _distanceResolving = true);
-    final km = await widget.loadDrivingDistance(LatLng(lat, lng));
+    double? km;
+    try {
+      km = await widget.loadDrivingDistance(LatLng(lat, lng));
+    } catch (_) {
+      // A failed route lookup leaves the distance unavailable.
+    }
     if (!mounted) return;
     setState(() {
       _computedDistance = DrivingDistanceService.label(km);
@@ -607,10 +612,15 @@ class _FarmProfileScreenState extends State<FarmProfileScreen> {
       );
     }
 
+    final distance = _distanceResolving
+        ? ''
+        : (_computedDistance ?? DrivingDistanceService.unavailable);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       child: CropCardGrid(
-        listings: listings,
+        listings: [
+          for (final listing in listings) listing.withDistance(distance),
+        ],
         onTap: (listing) => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => ProductDetailScreen(listing: listing),

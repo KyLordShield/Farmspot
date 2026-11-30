@@ -84,6 +84,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: find.byType(CropCard),
+          matching: find.text('33.0 km by road'),
+        ),
+        findsNWidgets(3),
+      );
+      expect(find.text('0.4 km away'), findsNothing);
     }
   });
 
@@ -96,8 +104,7 @@ void main() {
     expect(tester.takeException(), isNull,
         reason: 'an overly long distance must shrink to fit, never overflow');
 
-    // Scoped to the stats row for the same reason as above: the long string is in
-    // the header stat, not on the listing cards.
+    // Focus on the stats row because the cards use the same fallback label.
     final paragraph = tester.renderObject<RenderParagraph>(
       find.descendant(
         of: find.byKey(FarmProfileScreen.statsRowKey),

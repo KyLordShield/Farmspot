@@ -50,7 +50,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     super.dispose();
   }
 
-  String get _code => _codeControllers.map((controller) => controller.text).join();
+  String get _code =>
+      _codeControllers.map((controller) => controller.text).join();
 
   void _startTimer() {
     _timer?.cancel();
@@ -154,7 +155,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
     setState(() => _loading = true);
     showFarmLottieLoading(context, message: 'Sending a new OTP...');
-    final result = await AuthService.requestPasswordResetCode(widget.mobileNumber);
+    final result = await AuthService.requestPasswordResetCode(
+      widget.mobileNumber,
+    );
 
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pop();
@@ -180,7 +183,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       context,
       type: FarmAlertType.success,
       title: 'OTP Sent',
-      message: 'If the number belongs to a FarmSpot account, a new OTP is on its way.',
+      message:
+          'If the number belongs to a FarmSpot account, a new OTP is on its way.',
     );
   }
 
@@ -210,12 +214,17 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(
-                color: _error == null ? AppColors.primaryGreen : Colors.red.shade400,
+                color: _error == null
+                    ? AppColors.primaryGreen
+                    : Colors.red.shade400,
               ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.primaryGreen, width: 2),
+              borderSide: const BorderSide(
+                color: AppColors.primaryGreen,
+                width: 2,
+              ),
             ),
           ),
         ),
@@ -248,7 +257,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                   Text(
                     'Enter the 6-digit code sent by SMS to ${widget.mobileNumber}.',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 13, height: 1.4, color: Colors.black54),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: Colors.black54,
+                    ),
                   ),
                   const SizedBox(height: 26),
                   Row(
@@ -260,7 +273,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                     Text(
                       _error!,
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.red.shade700,
+                      ),
                     ),
                   ],
                   const SizedBox(height: 14),

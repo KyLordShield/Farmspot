@@ -67,11 +67,14 @@ void main() {
     expect(find.descendant(of: header, matching: find.text('Mr. A Farm')), findsOneWidget);
     expect(find.descendant(of: header, matching: find.text('Sudlon II')), findsOneWidget);
 
-    // Stats row: AVAILABLE_NOW count + distance reused from the feed.
+    // Stats row: AVAILABLE_NOW count and no route when coordinates are missing.
     final stats = find.byKey(FarmProfileScreen.statsRowKey);
     expect(find.descendant(of: stats, matching: find.text('2')), findsOneWidget);
     expect(
-      find.descendant(of: stats, matching: find.text('0.4 km away')),
+      find.descendant(
+        of: stats,
+        matching: find.text('Driving distance unavailable'),
+      ),
       findsOneWidget,
     );
   });
@@ -80,6 +83,14 @@ void main() {
       (tester) async {
     await _pump(tester);
     expect(find.byType(CropCard), findsNWidgets(3));
+    expect(find.text('0.4 km away'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(CropCard),
+        matching: find.text('Driving distance unavailable'),
+      ),
+      findsNWidgets(3),
+    );
   });
 
   testWidgets('tabs filter the fetched list client-side', (tester) async {
