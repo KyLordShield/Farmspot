@@ -1,18 +1,22 @@
+import 'dart:math' as math;
+
 import '../widgets/loading_pulse.dart';
 import 'package:flutter/material.dart';
-import '../theme.dart';
 import '../insight_colors.dart';
 import 'search_results_screen.dart';
 import 'seller/add_crop_screen.dart';
 import '../widgets/home_widgets.dart';
 import '../widgets/seller_widgets.dart';
 import '../models/insights.dart';
+import '../models/insights_sample.dart';
 import '../services/session_state.dart';
 import '../services/insights_service.dart';
 import 'home_screen.dart';
 import 'map_screen.dart';
 import 'profile_screen.dart';
 import 'seller/my_farm_screen.dart';
+
+part 'insights_dashboard_visuals.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({
@@ -30,6 +34,7 @@ class _InsightsScreenState extends State<InsightsScreen>
     with SingleTickerProviderStateMixin {
   late Future<InsightsPayload> _payloadFuture;
   InsightsPayload? _payload;
+  bool _showSample = false;
   late final AnimationController _entrance;
 
   @override
@@ -111,7 +116,7 @@ class _InsightsScreenState extends State<InsightsScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: InsightColors.canvas,
       body: SafeArea(
         child: Column(
           children: [
@@ -124,21 +129,25 @@ class _InsightsScreenState extends State<InsightsScreen>
                   builder: (context, snapshot) {
                     final payload = snapshot.data ?? _payload;
                     if (payload != null) {
-                      return ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          if (snapshot.hasError)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 8),
-                              child: Text(
-                                'Could not refresh. Showing the last loaded results.',
+                      return ListenableBuilder(
+                        listenable: SessionState.instance,
+                        builder: (context, _) => ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                          children: [
+                            if (snapshot.hasError)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8),
+                                child: Text(
+                                  'Could not refresh. Showing the last loaded results.',
+                                ),
                               ),
-                            ),
-                          ..._buildSections(
-                            payload,
-                          ).indexed.map((item) => _enter(item.$1, item.$2)),
-                        ],
+                            ..._buildSections(
+                              _showSample ? insightsSample : payload,
+                              isSeller: SessionState.instance.isSeller,
+                            ).indexed.map((item) => _enter(item.$1, item.$2)),
+                          ],
+                        ),
                       );
                     }
                     if (snapshot.connectionState != ConnectionState.done) {
@@ -186,23 +195,67 @@ class _InsightsScreenState extends State<InsightsScreen>
     );
   }
 
-  List<Widget> _buildSections(InsightsPayload payload) {
+  List<Widget> _buildSections(
+    InsightsPayload payload, {
+    required bool isSeller,
+  }) {
     final data = payload.searchInterest;
+    final trending = insightRows(data, 'trending');
+    final rankings = payload.sections.where(
+      (section) => section.type == 'top_searched',
+    );
+    final hasSearches = payload.sections.any(
+      (section) => section.type == 'top_searched' && section.entries.isNotEmpty,
+    );
     return [
+      if (_showSample ||
+          data['is_demo'] == true ||
+          (isSeller ? trending.isEmpty : !hasSearches))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Wrap(
+            spacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (_showSample || data['is_demo'] == true)
+                const Text(
+                  'Sample data',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              if (_showSample || data['is_demo'] != true)
+                OutlinedButton(
+                  onPressed: () => setState(() => _showSample = !_showSample),
+                  child: Text(
+                    _showSample ? 'Show live insights' : 'View sample insights',
+                  ),
+                ),
+            ],
+          ),
+        ),
+      if (isSeller && data.isNotEmpty) ...[
+        _InterestPanel(
+          data: data,
+          rankings: rankings,
+          onPick: (row) => _openPrediction(row, data),
+        ),
+        const SizedBox(height: 16),
+      ],
+      if (!isSeller || data.isEmpty)
+        for (final section in rankings) ...[
+          _InsightListCard(key: ValueKey(section.type), section: section),
+          const SizedBox(height: 16),
+        ],
       _SeasonalTrendCard(
         trends: payload.seasonalTrends,
         month: data['month_key'] as String?,
       ),
       const SizedBox(height: 16),
-      if (data.isNotEmpty) ...[
-        _InterestPanel(data: data, onPick: (row) => _openPrediction(row, data)),
-        const SizedBox(height: 16),
-      ],
-      for (final section in payload.sections) ...[
-        _InsightListCard(key: ValueKey(section.type), section: section),
-        const SizedBox(height: 12),
-      ],
-      if (data.isNotEmpty)
+      for (final section in payload.sections)
+        if (isSeller && section.type != 'top_searched') ...[
+          _InsightListCard(key: ValueKey(section.type), section: section),
+          const SizedBox(height: 16),
+        ],
+      if (isSeller && data.isNotEmpty)
         const Text(
           'Estimates based on app searches, not guaranteed.',
           style: TextStyle(color: InsightColors.muted, fontSize: 16),
@@ -244,14 +297,14 @@ class _InsightsScreenState extends State<InsightsScreen>
                 child: FractionallySizedBox(
                   widthFactor: .55,
                   child: ColoredBox(
-                    color: Color(0xFFE9EDE9),
+                    color: InsightColors.tint,
                     child: SizedBox(height: 12),
                   ),
                 ),
               ),
               decoration: BoxDecoration(
-                color: Colors.white,
-                border: Border.all(color: const Color(0xFFE3E7E4)),
+                color: InsightColors.surface,
+                border: Border.all(color: InsightColors.line),
                 borderRadius: BorderRadius.circular(16),
               ),
             ),
@@ -264,8 +317,11 @@ class _InsightsScreenState extends State<InsightsScreen>
 
   Widget _buildHeader() => Container(
     width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-    color: AppColors.primaryGreen,
+    padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+    decoration: const BoxDecoration(
+      color: InsightColors.surface,
+      border: Border(bottom: BorderSide(color: InsightColors.line)),
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -274,16 +330,16 @@ class _InsightsScreenState extends State<InsightsScreen>
           child: const Text(
             'Crop Insights',
             style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
+              color: InsightColors.ink,
+              fontSize: 26,
               fontWeight: FontWeight.bold,
             ),
           ),
         ),
         const SizedBox(height: 4),
         const Text(
-          'Demand & Seasonal Trends',
-          style: TextStyle(color: Colors.white70, fontSize: 13),
+          'Search interest & seasonal trends',
+          style: TextStyle(color: InsightColors.muted, fontSize: 14),
         ),
       ],
     ),
@@ -352,9 +408,7 @@ class _InsightsScreenState extends State<InsightsScreen>
     );
     if (openListing != true || !mounted) return;
     if (seller) {
-      await Navigator.of(
-        context,
-      ).push(
+      await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => const AddCropScreen(openCameraOnStart: true),
         ),
@@ -393,6 +447,10 @@ class _InsightListCard extends StatelessWidget {
       _ => (Icons.bar_chart_rounded, section.title, '', 'result'),
     };
     final entries = section.entries;
+    final largestCount = entries.fold<int>(
+      0,
+      (largest, entry) => entry.value > largest ? entry.value : largest,
+    );
 
     return _InsightCard(
       icon: icon,
@@ -406,17 +464,27 @@ class _InsightListCard extends StatelessWidget {
               style: const TextStyle(color: _insightMuted),
             )
           : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final entry in entries)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: _CountRow(
-                      key: ValueKey(entry.label),
-                      label: _displayLabel(entry.label),
-                      count: entry.value,
-                      unit: unit,
-                    ),
+                if (section.type == 'by_category') ...[
+                  _CategoryDonut(entries: entries),
+                  const SizedBox(height: 12),
+                ],
+                for (final (index, entry) in entries.indexed) ...[
+                  if (index > 0)
+                    const Divider(height: 1, color: InsightColors.line),
+                  _CountRow(
+                    key: ValueKey(entry.label),
+                    rank: index + 1,
+                    label: _displayLabel(entry.label),
+                    count: entry.value,
+                    unit: unit,
+                    proportion: largestCount > 0
+                        ? entry.value / largestCount
+                        : 0.0,
+                    showBar: section.type != 'by_category',
                   ),
+                ],
               ],
             ),
     );
@@ -432,14 +500,20 @@ String _displayLabel(String label) {
 class _CountRow extends StatelessWidget {
   const _CountRow({
     super.key,
+    required this.rank,
     required this.label,
     required this.count,
     required this.unit,
+    required this.proportion,
+    required this.showBar,
   });
 
+  final int rank;
   final String label;
   final int count;
   final String unit;
+  final double proportion;
+  final bool showBar;
 
   @override
   Widget build(BuildContext context) {
@@ -450,23 +524,63 @@ class _CountRow extends StatelessWidget {
             : unit == 'search'
             ? 'searches'
             : '${unit}s'}';
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (showBar)
+                Text('$rank', style: const TextStyle(color: _insightMuted))
+              else
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _categoryColors[(rank - 1) % _categoryColors.length],
+                  ),
+                ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: _insightInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(
+                  countLabel,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    color: InsightColors.deep,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(width: 12),
-        Flexible(
-          child: Text(
-            countLabel,
-            textAlign: TextAlign.end,
-            style: const TextStyle(color: _insightMuted),
-          ),
-        ),
-      ],
+          if (showBar) ...[
+            const SizedBox(height: 7),
+            ExcludeSemantics(
+              child: LinearProgressIndicator(
+                value: proportion.clamp(0.0, 1.0).toDouble(),
+                minHeight: 7,
+                color: InsightColors.green,
+                backgroundColor: InsightColors.tint,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -597,30 +711,41 @@ class _CropResults extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
-    child: Container(
+    child: SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: InsightColors.tint,
-        borderRadius: BorderRadius.circular(14),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(color: InsightColors.muted)),
-          const SizedBox(height: 8),
-          if (crops.isEmpty) Text(empty),
-          for (final crop in crops)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Text(
-                crop,
-                style: const TextStyle(
-                  color: InsightColors.ink,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+          Text(
+            title,
+            style: const TextStyle(
+              color: InsightColors.ink,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (crops.isEmpty)
+            Text(empty, style: const TextStyle(color: InsightColors.muted))
+          else
+            _CardGrid(
+              children: [
+                for (final crop in crops)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: InsightColors.tint,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      crop,
+                      style: const TextStyle(
+                        color: InsightColors.deep,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
             ),
         ],
       ),
@@ -644,16 +769,16 @@ class _InsightCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFDDE7DF)),
+        color: InsightColors.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: InsightColors.line),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0C173A20),
+            color: Color(0x081F3423),
             blurRadius: 16,
-            offset: Offset(0, 5),
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -667,10 +792,10 @@ class _InsightCard extends StatelessWidget {
                 width: 28,
                 height: 28,
                 decoration: BoxDecoration(
-                  color: AppColors.successSoft,
-                  borderRadius: BorderRadius.circular(14),
+                  color: InsightColors.tint,
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(icon, size: 17, color: AppColors.primaryGreen),
+                child: Icon(icon, size: 17, color: InsightColors.deep),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -684,7 +809,7 @@ class _InsightCard extends StatelessWidget {
                         style: const TextStyle(
                           color: _insightInk,
                           fontWeight: FontWeight.w700,
-                          fontSize: 18,
+                          fontSize: 20,
                         ),
                       ),
                     ),
@@ -739,9 +864,14 @@ class _ErrorRetry extends StatelessWidget {
 }
 
 class _InterestPanel extends StatelessWidget {
-  const _InterestPanel({required this.data, required this.onPick});
+  const _InterestPanel({
+    required this.data,
+    required this.rankings,
+    required this.onPick,
+  });
 
   final Map<String, dynamic> data;
+  final Iterable<InsightSection> rankings;
   final ValueChanged<Map<String, dynamic>> onPick;
 
   @override
@@ -771,58 +901,42 @@ class _InterestPanel extends StatelessWidget {
           const SizedBox(height: 12),
         ],
         _InsightCard(
-          icon: Icons.trending_up_rounded,
-          title: 'Crop search trends',
-          description: 'This month’s outlook and recent weekly search counts.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Predicted for this month',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Crops people may look for in $month. Tap a crop to see why.',
-                style: const TextStyle(color: InsightColors.muted),
-              ),
-              const SizedBox(height: 12),
-              if (predictions.isEmpty)
-                const Text(
-                  'Not enough data to estimate what people may search for this month.',
-                )
-              else
-                _CardGrid(
-                  children: [
-                    for (final row in predictions)
-                      _PredictionTile(
-                        key: ValueKey<String>(row['crop'] as String),
-                        row: row,
-                        onTap: () => onPick(row),
-                      ),
-                  ],
-                ),
-              const Divider(height: 32),
-              Text(
-                'Trending now',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'How many people searched for each crop in the last two full weeks.',
-                style: TextStyle(color: InsightColors.muted),
-              ),
-              const SizedBox(height: 12),
-              if (trending.isEmpty)
-                const Text('No weekly searches to show yet.')
-              else
-                _WeeklyComparison(
+          icon: Icons.bar_chart_rounded,
+          title: 'Weekly crop demand',
+          description: 'People searching each crop in the last two full weeks',
+          child: trending.isEmpty
+              ? const Text('No weekly searches to show yet.')
+              : _WeeklyComparison(
                   entries: trending,
                   weekLabels:
                       ((data['week_ranges'] ?? data['week_labels']) as List? ??
                               const [])
                           .cast<String>(),
                 ),
+        ),
+        for (final section in rankings) ...[
+          const SizedBox(height: 16),
+          _InsightListCard(key: ValueKey(section.type), section: section),
+        ],
+        const SizedBox(height: 16),
+        _InsightCard(
+          icon: Icons.trending_up_rounded,
+          title: 'Predicted for this month',
+          description: 'Search outlook for $month',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (predictions.isEmpty)
+                const Text(
+                  'Not enough data to estimate what people may search for this month.',
+                )
+              else
+                for (final row in predictions)
+                  _PredictionTile(
+                    key: ValueKey<String>(row['crop'] as String),
+                    row: row,
+                    onTap: () => onPick(row),
+                  ),
             ],
           ),
         ),
@@ -858,7 +972,7 @@ class _SearchForecastState extends State<_SearchForecast> {
     return _InsightCard(
       icon: Icons.calendar_month_outlined,
       title: 'Search forecast',
-      description: 'What people may search for over the next three months.',
+      description: 'Next three months',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -887,6 +1001,8 @@ class _SearchForecastState extends State<_SearchForecast> {
                     semanticsLabel: entry['month'] as String,
                   ),
                   showCheckmark: false,
+                  selectedColor: InsightColors.tint,
+                  backgroundColor: InsightColors.canvas,
                   selected: entry == month,
                   materialTapTargetSize: MaterialTapTargetSize.padded,
                   onSelected: (_) => setState(() {
@@ -902,15 +1018,16 @@ class _SearchForecastState extends State<_SearchForecast> {
 }
 
 class _CardGrid extends StatelessWidget {
-  const _CardGrid({required this.children});
+  const _CardGrid({required this.children, this.minWidth = 290});
   final List<Widget> children;
+  final double minWidth;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final sideBySide =
           children.length > 1 &&
-          constraints.maxWidth >= 290 &&
+          constraints.maxWidth >= minWidth &&
           MediaQuery.textScalerOf(context).scale(16) <= 21;
       final width = sideBySide
           ? (constraints.maxWidth - 10) / 2
@@ -944,70 +1061,69 @@ class _WeeklyComparisonState extends State<_WeeklyComparison> {
     final entries = widget.entries;
     final weekLabels = widget.weekLabels;
     final dated = weekLabels.length >= 3;
-    final earlier = dated ? '${weekLabels[1]}\nEarlier week' : 'Week before';
-    final latest = dated ? '${weekLabels[2]}\nLatest week' : 'Last full week';
+    final earlier = dated ? weekLabels[1] : 'Earlier week';
+    final latest = dated ? weekLabels[2] : 'Latest week';
+    final values = [
+      for (final entry in entries)
+        (
+          crop: _displayLabel(entry['crop'] as String),
+          previous: (entry['count'] as int) - (entry['change'] as int),
+          current: entry['count'] as int,
+        ),
+    ];
+    final maximum = values.fold(1, (peak, row) {
+      final largest = row.previous > row.current ? row.previous : row.current;
+      return largest > peak ? largest : peak;
+    });
+    final visible = _showAll ? values : values.take(4).toList();
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Table(
-          columnWidths: const {
-            0: FlexColumnWidth(2),
-            1: FlexColumnWidth(),
-            2: FlexColumnWidth(),
-          },
-          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-          border: const TableBorder(
-            horizontalInside: BorderSide(color: Color(0xFFE6EBE6)),
-          ),
+        Wrap(
+          spacing: 16,
+          runSpacing: 6,
           children: [
-            TableRow(
-              children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('Crop'),
-                ),
-                Text(
-                  earlier,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: InsightColors.muted,
-                    fontSize: 12,
-                  ),
-                ),
-                Text(
-                  latest,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: InsightColors.muted,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-            for (final entry in _showAll ? entries : entries.take(4))
-              TableRow(
+            _WeekLegend(label: earlier, color: InsightColors.comparison),
+            _WeekLegend(label: latest, color: InsightColors.green),
+          ],
+        ),
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final fittingWidth = constraints.maxWidth / visible.length;
+            final minWidth = MediaQuery.textScalerOf(context).scale(70);
+            final groupWidth = fittingWidth > minWidth
+                ? fittingWidth
+                : minWidth;
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    child: Text(
-                      _displayLabel(entry['crop'] as String),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                  for (final row in visible)
+                    SizedBox(
+                      width: groupWidth,
+                      child: Semantics(
+                        label:
+                            '${row.crop}, $earlier ${format(row.previous)}, '
+                            '$latest ${format(row.current)}',
+                        child: ExcludeSemantics(
+                          child: _WeeklyCropBars(
+                            key: ValueKey('weekly-${row.crop}'),
+                            crop: row.crop,
+                            previous: row.previous,
+                            current: row.current,
+                            maximum: maximum,
+                            previousLabel: format(row.previous),
+                            currentLabel: format(row.current),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  Text(
-                    format((entry['count'] as int) - (entry['change'] as int)),
-                    textAlign: TextAlign.center,
-                  ),
-                  Text(
-                    format(entry['count'] as int),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.primaryGreen,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
                 ],
               ),
-          ],
+            );
+          },
         ),
         if (entries.length > 4)
           TextButton(
@@ -1021,6 +1137,133 @@ class _WeeklyComparisonState extends State<_WeeklyComparison> {
       ],
     );
   }
+}
+
+class _WeekLegend extends StatelessWidget {
+  const _WeekLegend({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(
+          label,
+          style: const TextStyle(color: InsightColors.muted, fontSize: 12),
+        ),
+      ),
+    ],
+  );
+}
+
+class _WeeklyCropBars extends StatelessWidget {
+  const _WeeklyCropBars({
+    super.key,
+    required this.crop,
+    required this.previous,
+    required this.current,
+    required this.maximum,
+    required this.previousLabel,
+    required this.currentLabel,
+  });
+
+  final String crop;
+  final int previous;
+  final int current;
+  final int maximum;
+  final String previousLabel;
+  final String currentLabel;
+  static const _plotHeight = 156.0;
+
+  Widget _bar(int value, Color color) => Container(
+    width: 18,
+    height: (value / maximum).clamp(0.0, 1.0).toDouble() * (_plotHeight - 2),
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      SizedBox(
+        height: _plotHeight,
+        child: Stack(
+          children: [
+            const Positioned.fill(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Divider(height: 1, color: InsightColors.line),
+                  Divider(height: 1, color: InsightColors.line),
+                  Divider(height: 1, color: InsightColors.line),
+                ],
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _bar(previous, InsightColors.comparison),
+                  ),
+                ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _bar(current, InsightColors.green),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 4),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              previousLabel,
+              textAlign: TextAlign.center,
+              style: _axisText,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              currentLabel,
+              textAlign: TextAlign.center,
+              style: _axisText,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          crop,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+    ],
+  );
 }
 
 class _PredictionTile extends StatelessWidget {
@@ -1043,67 +1286,22 @@ class _PredictionTile extends StatelessWidget {
         : change < -0.000001
         ? 'Falling'
         : 'Steady';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Material(
-        color: InsightColors.canvas,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _displayLabel(row['crop'] as String),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const ExcludeSemantics(
-                      child: Icon(Icons.chevron_right, size: 18),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _predictionSignal(row['confidence']),
-                  style: const TextStyle(color: InsightColors.muted),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    ExcludeSemantics(child: Icon(arrow, size: 16)),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        trend,
-                        style: const TextStyle(color: InsightColors.muted),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(arrow, color: InsightColors.green, size: 20),
+        title: Text(
+          _displayLabel(row['crop'] as String),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
+        subtitle: Text(trend),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
       ),
     );
   }
 }
-
-String _predictionSignal(Object? confidence) => switch (confidence) {
-  'High' => 'Often searched this time of year',
-  'Medium' => 'Searched around this time before',
-  _ => 'Searched more often recently',
-};
 
 String _predictionExplanation(Object? confidence) => switch (confidence) {
   'High' =>
