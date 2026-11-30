@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../legal/legal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,6 +42,7 @@ class _SignUpScreenState extends State<SignUpScreen>
   final _otpFocusNodes = List.generate(6, (_) => FocusNode());
   String? _registrationSession, _registrationToken;
   int _resendSeconds = 0;
+  Timer? _resendTimer;
 
   bool _isLoading = false;
   bool _checkingLegal = false, _legalAccepted = false;
@@ -60,6 +63,7 @@ class _SignUpScreenState extends State<SignUpScreen>
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _slideController.dispose();
     _scrollController.dispose();
     _lastNameController.dispose();
@@ -183,9 +187,9 @@ class _SignUpScreenState extends State<SignUpScreen>
     }
 
     setState(() => _isLoading = true);
-    showFarmLottieLoading(context, message: 'Creating account...');
-
-    final result = await AuthService.attemptRegister(
+    final result = await withFarmLottieLoading(
+      context,
+      () => AuthService.attemptRegister(
       name:
           '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'
               .trim(),
@@ -201,11 +205,12 @@ class _SignUpScreenState extends State<SignUpScreen>
               'privacy_acknowledged': '1',
             }
           : null,
-      registrationToken: _registrationToken ?? '',
+        registrationToken: _registrationToken ?? '',
+      ),
+      message: 'Creating account...',
     );
 
     if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
     setState(() => _isLoading = false);
 
     if (result.success) {
@@ -218,20 +223,76 @@ class _SignUpScreenState extends State<SignUpScreen>
   }
 
   Future<void> _requestRegistrationOtp() async {
+    if (_isLoading) return;
     final emailError = _validateEmail(_emailController.text); final mobileError = _validateMobile(_mobileController.text);
     if (emailError != null || mobileError != null) { setState(() { _emailError=emailError; _mobileError=mobileError; }); return; }
-    setState(() => _isLoading = true); showFarmLottieLoading(context, message: 'Sending verification code...');
-    final result = await AuthService.requestRegistrationOtp(name: '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim(), email: _emailController.text.trim(), mobileNumber: _mobileController.text.trim(), address: _addressController.text.trim());
-    if (!mounted) return; Navigator.of(context, rootNavigator: true).pop(); setState(() => _isLoading = false);
-    if (result.success && result.token != null) { setState(() { _registrationSession=result.token; _resendSeconds=60; }); _goToStep(2); return; }
+    setState(() => _isLoading = true);
+    final result = await withFarmLottieLoading(
+      context,
+      () => AuthService.requestRegistrationOtp(
+        name: '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim(),
+        email: _emailController.text.trim(),
+        mobileNumber: _mobileController.text.trim(),
+        address: _addressController.text.trim(),
+      ),
+      message: 'Sending verification code...',
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (result.success && result.token != null) {
+      _registrationSession = result.token;
+      _registrationToken = null;
+      _startResendCountdown();
+      _goToStep(2);
+      return;
+    }
     setState(() { _emailError = result.statusCode == 409 ? 'That email or mobile number is already registered.' : null; _mobileError = result.statusCode == 409 ? MobileNumber.duplicateMessage : null; });
     showFarmAlert(context, type: FarmAlertType.warning, title: 'Unable to Send Code', message: result.message ?? 'Please check your details and try again.');
   }
+
+  void _startResendCountdown() {
+    _resendTimer?.cancel();
+    for (final controller in _otpControllers) {
+      controller.clear();
+    }
+    final end = DateTime.now().add(const Duration(seconds: 60));
+    setState(() => _resendSeconds = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final remaining = end.difference(DateTime.now()).inMilliseconds;
+      setState(() => _resendSeconds = remaining <= 0 ? 0 : (remaining + 999) ~/ 1000);
+      if (_resendSeconds == 0) timer.cancel();
+    });
+  }
+
+  Future<void> _resendRegistrationOtp() async {
+    final session = _registrationSession;
+    if (_isLoading || _resendSeconds > 0 || session == null) return;
+    setState(() => _isLoading = true);
+    final result = await withFarmLottieLoading(
+      context, () => AuthService.resendRegistrationOtp(session),
+      message: 'Resending OTP...',
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (result.success) {
+      _registrationToken = null;
+      _startResendCountdown();
+    } else {
+      showFarmAlert(context, type: FarmAlertType.warning, title: 'Unable to Resend OTP',
+        message: result.message ?? 'Try again, or return to Contact details to start again.');
+    }
+  }
   Future<void> _verifyRegistrationOtp() async {
-    if (_registrationOtp.length != 6 || _registrationSession == null) return;
-    setState(() => _isLoading = true); showFarmLottieLoading(context, message: 'Verifying mobile number...');
-    final result = await AuthService.verifyRegistrationOtp(_registrationSession!, _registrationOtp);
-    if (!mounted) return; Navigator.of(context, rootNavigator:true).pop(); setState(() => _isLoading=false);
+    if (_isLoading || _registrationOtp.length != 6 || _registrationSession == null) return;
+    final code = _registrationOtp;
+    final session = _registrationSession!;
+    setState(() => _isLoading = true);
+    final result = await withFarmLottieLoading(
+      context, () => AuthService.verifyRegistrationOtp(session, code),
+      message: 'Verifying mobile number...',
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
     if (result.success && result.token != null) { _registrationToken=result.token; _goToStep(3); return; }
     showFarmAlert(context,type:FarmAlertType.warning,title:'Check Your Code',message:result.message ?? 'That code is not correct.');
   }
@@ -612,8 +673,8 @@ class _SignUpScreenState extends State<SignUpScreen>
       ),
       const SizedBox(height: 8),
       TextButton(
-        onPressed: _isLoading ? null : _requestRegistrationOtp,
-        child: const Text('Resend OTP'),
+        onPressed: _isLoading || _resendSeconds > 0 ? null : _resendRegistrationOtp,
+        child: Text(_resendSeconds > 0 ? 'Resend in ${_resendSeconds}s' : 'Resend OTP'),
       ),
     ],
   );

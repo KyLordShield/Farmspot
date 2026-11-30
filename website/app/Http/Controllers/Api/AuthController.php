@@ -9,13 +9,14 @@ use App\Services\AccountAppealStatus;
 use App\Rules\PersonName;
 use App\Services\LegalPolicies;
 use App\Support\MobileNumber;
+use App\Support\ContactNumbers;
 use App\Support\InputLimits;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
@@ -50,7 +51,11 @@ class AuthController extends Controller
             $id = strtoupper(Str::random(6));
         } while (User::where('USR_ID', $id)->exists());
 
-        $user = DB::transaction(function () use ($id, $validated, $legal, $acceptLegal, $pending) {
+        $user = ContactNumbers::claim($validated['USR_MOBILE_NUMBER'], function () use ($id, $validated, $legal, $acceptLegal, $pending) {
+            if (ContactNumbers::taken($validated['USR_MOBILE_NUMBER'])) {
+                throw ValidationException::withMessages(['USR_MOBILE_NUMBER' => MobileNumber::DUPLICATE]);
+            }
+
             $user = User::create([
                 'USR_ID' => $id,
                 'USR_NAME' => $validated['USR_NAME'],

@@ -13,6 +13,8 @@ final class PermitTextCheck
 
     private const DTI_TITLE = '/\bCERTIFICATE OF BUSINESS NAME REGISTRATION\b/';
 
+    private const BUSINESS_CLEARANCE = '/\b(?:BARANGAY )?BUSINESS CLEARANCE\b/';
+
     private const SCHOOL_TITLE = '/\b(?:CERTIFICAT(?:E|ION) OF (?:ENROLLMENT|ENROLMENT|ATTENDANCE|COMPLETION|GRADUATION|GOOD MORAL CHARACTER)|SCHOOL (?:CERTIFICATE|CLEARANCE)|STUDENT CLEARANCE|TRANSCRIPT OF RECORDS)\b/';
 
     private const SUPPORT = '/\b(?:NAME|OWNER|BUSINESS|FARM|AGRICULTURE|BARANGAY|REGISTRATION|ISSUED|VALID)\b/';
@@ -39,6 +41,12 @@ final class PermitTextCheck
         $sections = preg_split(self::EXPIRY_LABEL, $text);
         array_shift($sections);
         if ($sections === []) {
+            $withoutClearance = preg_replace(self::BUSINESS_CLEARANCE, '', $normalized, -1, $clearanceCount);
+            if ($clearanceCount > 0 && ! preg_match(self::TITLE, $withoutClearance)
+                && ! preg_match(self::DTI_TITLE, $withoutClearance)) {
+                return null;
+            }
+
             return 'Could not read the permit expiry date. Retake with the full expiry date visible.';
         }
         foreach ($sections as $section) {

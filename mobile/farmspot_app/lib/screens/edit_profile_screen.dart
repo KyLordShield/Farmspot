@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../utils/mobile_number.dart';
+import 'contact_numbers_screen.dart';
 import 'package:farmspot_app/utils/input_limits.dart';
-import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme.dart';
 import '../services/auth_service.dart';
@@ -49,7 +48,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   bool _isSaving = false;
   String? _saveError;
-  String? _phoneError;
 
   String get _currentName => '${widget.firstName} ${widget.lastName}'.trim();
 
@@ -135,7 +133,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     final first = _firstNameCtrl.text.trim();
     final last = _lastNameCtrl.text.trim();
-    final mobile = _mobileCtrl.text.trim();
     final address = _addressCtrl.text.trim();
 
     if ('$first $last'.trim().length > InputLimits.fullName) {
@@ -146,18 +143,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       return;
     }
     final nameChanged = _currentName != '$first $last'.trim();
-    final mobileChanged = mobile != widget.phone.trim();
     final addressChanged = address != widget.address.trim();
-    if (mobileChanged) {
-      final error = MobileNumber.validate(mobile);
-      if (error != null) {
-        setState(() {
-          _phoneError = error;
-          _saveError = error;
-        });
-        return;
-      }
-    }
 
     final emailChanged = _emailCtrl.text.trim() != _verifiedEmail;
     if (emailChanged && !await _changeEmail()) return;
@@ -165,7 +151,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     // A verified email change is already saved by the verification flow.
     if (!nameChanged &&
-        !mobileChanged &&
         !addressChanged &&
         _newPhoto == null) {
       Navigator.of(context).pop(emailChanged);
@@ -179,10 +164,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     // Only the fields that actually changed are sent; untouched ones are left
     // alone on the server (matches AuthService.updateProfile's contract).
-    if (nameChanged || mobileChanged || addressChanged) {
+    if (nameChanged || addressChanged) {
       final result = await AuthService.updateProfile(
         name: nameChanged ? '$first $last'.trim() : null,
-        mobileNumber: mobileChanged ? mobile : null,
         address: addressChanged ? address : null,
       );
 
@@ -191,12 +175,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         setState(() {
           _isSaving = false;
           _saveError = result.error;
-          if (mobileChanged &&
-              (result.error == MobileNumber.duplicateMessage ||
-                  result.error == MobileNumber.invalidMessage ||
-                  result.error == MobileNumber.requiredMessage)) {
-            _phoneError = result.error;
-          }
         });
         return;
       }
@@ -327,17 +305,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          _field(
-            'mobile number',
-            _mobileCtrl,
-            keyboardType: TextInputType.phone,
-            maxLength: 11,
-            inputFormatters: MobileNumber.formatters,
-            errorText: _phoneError,
-            onChanged: (_) => setState(() {
-              _phoneError = null;
-              _saveError = null;
-            }),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Primary Contact'),
+            subtitle: Text(_mobileCtrl.text),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _isSaving ? null : () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const ContactNumbersScreen(),
+              ));
+              final user = await AuthService.getUser();
+              if (mounted && user != null) {
+                setState(() => _mobileCtrl.text = user['USR_MOBILE_NUMBER'] as String? ?? '');
+              }
+            },
           ),
           const SizedBox(height: 14),
           AddressAreaField(

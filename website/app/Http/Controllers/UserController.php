@@ -120,17 +120,26 @@ class UserController extends Controller
             $id = strtoupper(Str::random(6));
         } while (User::where('USR_ID', $id)->exists());
 
-        User::create([
+        $number = \App\Support\ContactNumbers::normalize($validated['USR_MOBILE_NUMBER']);
+        $create = fn () => User::create([
             'USR_ID' => $id,
             'USR_NAME' => $validated['USR_NAME'],
             'USR_EMAIL' => $validated['USR_EMAIL'],
             'USR_PASSWORD' => Hash::make($validated['USR_PASSWORD']),
-            'USR_MOBILE_NUMBER' => $validated['USR_MOBILE_NUMBER'],
+            'USR_MOBILE_NUMBER' => $number ?? $validated['USR_MOBILE_NUMBER'],
             'USR_ROLE' => 'GENERAL_USER',
             'USR_IS_SELLER' => 0,
             'USR_STATUS' => 'ACTIVE',
             'USR_CREATED_AT' => now(),
         ]);
+        if ($number === null) {
+            $create();
+        } else {
+            \App\Support\ContactNumbers::claim($number, function () use ($number, $create) {
+                $this->ensureContactAvailable($number);
+                $create();
+            });
+        }
 
         return redirect()->route('users')->with('success', 'User created successfully.');
     }
@@ -175,13 +184,19 @@ class UserController extends Controller
         ]);
 
         $newStatus = $validated['USR_STATUS'];
-        [$user, $previousStatus] = DB::transaction(function () use ($id, $newStatus, $validated) {
+        $number = \App\Support\ContactNumbers::normalize($validated['USR_MOBILE_NUMBER']);
+        $update = function () use ($id, $newStatus, $validated, $number) {
             $user = User::whereKey($id)->lockForUpdate()->firstOrFail();
             $previousStatus = $user->USR_STATUS;
+            $mobile = $validated['USR_MOBILE_NUMBER'];
+            if ($mobile !== $user->USR_MOBILE_NUMBER && $number !== null) {
+                $this->ensureContactAvailable($number);
+                $mobile = $number;
+            }
             $updates = [
                 'USR_NAME' => $validated['USR_NAME'],
                 'USR_EMAIL' => $validated['USR_EMAIL'],
-                'USR_MOBILE_NUMBER' => $validated['USR_MOBILE_NUMBER'],
+                'USR_MOBILE_NUMBER' => $mobile,
                 'USR_STATUS' => $newStatus,
             ];
 
@@ -198,6 +213,9 @@ class UserController extends Controller
                 ];
             }
 
+            if ($mobile !== $user->USR_MOBILE_NUMBER) {
+                \App\Models\PasswordResetCode::whereKey($user->USR_ID)->delete();
+            }
             $user->update($updates);
 
             if ($newStatus === 'DEACTIVATED' && $previousStatus !== 'DEACTIVATED') {
@@ -207,11 +225,21 @@ class UserController extends Controller
             }
 
             return [$user, $previousStatus];
-        }, 3);
+        };
+        [$user, $previousStatus] = $number === null
+            ? DB::transaction($update, 3)
+            : \App\Support\ContactNumbers::claim($number, $update);
 
         $this->notifyStatusChange($user, $previousStatus, $newStatus);
 
         return redirect()->route('users')->with('success', 'User updated successfully.');
+    }
+
+    private function ensureContactAvailable(string $number): void
+    {
+        if (\App\Support\ContactNumbers::taken($number)) {
+            throw ValidationException::withMessages(['USR_MOBILE_NUMBER' => 'This mobile number is already in use.']);
+        }
     }
 
     public function destroy(Request $request, $id)

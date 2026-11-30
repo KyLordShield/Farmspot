@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../widgets/message_farmer_button.dart';
 
 import '../models/report.dart';
@@ -44,6 +45,7 @@ class UserProfileScreen extends StatefulWidget {
 class _UserProfileScreenState extends State<UserProfileScreen> {
   UserProfile? _profile;
   bool _loading = true;
+  bool _checkingContact = false;
   String? _error;
 
   @override
@@ -304,6 +306,39 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     );
   }
 
+  Future<void> _call(String number, {required bool primary}) async {
+    if (_checkingContact) return;
+    _checkingContact = true;
+    try {
+      final fresh = await withFarmLottieLoading(
+        context, () => widget.loadProfile(widget.userId).timeout(const Duration(seconds: 15)),
+        message: 'Checking contact number...',
+      );
+      if (!mounted) return;
+      setState(() => _profile = fresh);
+      final available = fresh.isSeller && (primary
+          ? fresh.phone?.trim() == number
+          : fresh.backupPhones.contains(number));
+      if (!available) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This contact number has changed.')),
+        );
+        return;
+      }
+      if (!await launchUrl(Uri(scheme: 'tel', path: number), mode: LaunchMode.externalApplication)) {
+        throw StateError('Dialer unavailable');
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not check the number or open the dialer.')),
+        );
+      }
+    } finally {
+      _checkingContact = false;
+    }
+  }
+
   Widget _buildContactCard(UserProfile profile) {
     final phone = profile.phone?.trim() ?? '';
     final address = profile.address?.trim() ?? '';
@@ -325,7 +360,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
               ),
             ),
           ),
-          if (phone.isEmpty && address.isEmpty)
+          if (phone.isEmpty && address.isEmpty && profile.backupPhones.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 8, bottom: 12),
               child: Text(
@@ -335,10 +370,24 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             )
           else ...[
             if (phone.isNotEmpty)
-              _InfoRow(
+              if (profile.isSeller)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Primary Contact'),
+                  subtitle: Text(phone),
+                  trailing: TextButton(onPressed: () => _call(phone, primary: true), child: const Text('Call')),
+                )
+              else _InfoRow(
                 icon: Icons.phone_outlined,
                 label: 'Contact number',
                 value: phone,
+              ),
+            for (final backup in profile.backupPhones)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Backup Contact'),
+                subtitle: Text(backup),
+                trailing: TextButton(onPressed: () => _call(backup, primary: false), child: const Text('Call')),
               ),
             if (address.isNotEmpty)
               _InfoRow(
