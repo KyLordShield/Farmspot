@@ -13,6 +13,7 @@ import 'home_screen.dart';
 import 'map_screen.dart';
 import 'insights_screen.dart';
 import 'edit_profile_screen.dart';
+import 'contact_numbers_screen.dart';
 import 'seller/farm_setup_details_screen.dart';
 import 'seller/my_farm_screen.dart';
 import '../services/auth_service.dart';
@@ -350,9 +351,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       _accountTile(
                         icon: Icons.phone_outlined,
-                        label: 'Contact Number',
+                        label: 'Primary Contact',
                         value: _phone,
-                        onTap: _openEditProfile,
+                        onTap: () async {
+                          await Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => const ContactNumbersScreen(),
+                          ));
+                          if (mounted) await _syncStateFromServer();
+                        },
                       ),
                       _accountTile(
                         icon: Icons.privacy_tip_outlined,

@@ -29,10 +29,19 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->update([
-            'USR_NAME' => $request->validated('name'),
-            'USR_MOBILE_NUMBER' => $request->validated('phone', $request->user()->USR_MOBILE_NUMBER),
-        ]);
+        $user = $request->user();
+        $phone = $request->validated('phone') ?? $user->USR_MOBILE_NUMBER;
+        $update = fn () => $user->update(['USR_NAME' => $request->validated('name'), 'USR_MOBILE_NUMBER' => $phone]);
+        if ($phone === $user->USR_MOBILE_NUMBER) {
+            $update();
+        } else {
+            \App\Support\ContactNumbers::claim($phone, function () use ($phone, $update) {
+                if (\App\Support\ContactNumbers::taken($phone)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['phone' => 'This mobile number is already in use.']);
+                }
+                $update();
+            });
+        }
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }

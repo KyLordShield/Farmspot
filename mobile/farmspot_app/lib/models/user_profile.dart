@@ -12,6 +12,7 @@ class UserProfile {
   final String name;
   final String? address;
   final String? phone;
+  final List<String> backupPhones;
 
   /// Cloudinary URL of the account's profile photo, or null when none is set.
   final String? photo;
@@ -37,6 +38,7 @@ class UserProfile {
     required this.name,
     this.address,
     this.phone,
+    this.backupPhones = const [],
     this.photo,
     this.isSeller = false,
     this.farmerId,
@@ -60,6 +62,7 @@ class UserProfile {
       name: (user['name'] as String?)?.trim() ?? '',
       address: user['address'] as String?,
       phone: user['phone'] as String?,
+      backupPhones: (user['backup_phones'] as List?)?.whereType<String>().toList() ?? const [],
       photo: user['photo'] as String?,
       isSeller: user['is_seller'] == true,
       farmerId: user['farmer_id'] as String?,

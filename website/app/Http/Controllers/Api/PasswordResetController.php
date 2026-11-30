@@ -30,7 +30,7 @@ class PasswordResetController extends Controller
         try {
             DB::transaction(function () use ($user, $mobile): void {
                 $user = User::whereKey($user->getKey())->lockForUpdate()->first();
-                if (! $this->isUsableAppUser($user)) return;
+                if (! $this->isUsableAppUser($user) || $user->USR_MOBILE_NUMBER !== $this->localMobile($mobile)) return;
                 $record = PasswordResetCode::find($user->USR_ID);
                 // Same generic response during cooldown avoids account disclosure.
                 if ($record?->RSTC_SENT_AT?->gt(now()->subSeconds(PasswordResetCode::resendCooldownSeconds()))) return;

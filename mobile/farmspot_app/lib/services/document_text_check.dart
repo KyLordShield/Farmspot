@@ -76,6 +76,9 @@ class DocumentTextCheck {
   static final _dtiTitle = RegExp(
     r'\bCERTIFICATE OF BUSINESS NAME REGISTRATION\b',
   );
+  static final _businessClearance = RegExp(
+    r'\b(?:BARANGAY )?BUSINESS CLEARANCE\b',
+  );
   static final _schoolTitle = RegExp(
     r'\b(?:CERTIFICAT(?:E|ION) OF (?:ENROLLMENT|ENROLMENT|ATTENDANCE|COMPLETION|GRADUATION|GOOD MORAL CHARACTER)|SCHOOL (?:CERTIFICATE|CLEARANCE)|STUDENT CLEARANCE|TRANSCRIPT OF RECORDS)\b',
   );
@@ -125,7 +128,16 @@ class DocumentTextCheck {
     final expirySections = text.split(_expiryLabel).skip(1);
     const unreadable =
         'Could not read the permit expiry date. Retake with the full expiry date visible.';
-    if (expirySections.isEmpty) return unreadable;
+    if (expirySections.isEmpty) {
+      final normalized = normalize(text);
+      final withoutClearance = normalized.replaceAll(_businessClearance, '');
+      if (withoutClearance != normalized &&
+          !_permitTitle.hasMatch(withoutClearance) &&
+          !_dtiTitle.hasMatch(withoutClearance)) {
+        return null;
+      }
+      return unreadable;
+    }
     final manila = (now ?? DateTime.now()).toUtc().add(
       const Duration(hours: 8),
     );

@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\UserProfileController;
 use App\Http\Controllers\Api\FarmController;
 use App\Http\Controllers\Api\UserStatsController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\ContactNumberController;
 use App\Http\Controllers\Api\InsightsController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\ReportController;
@@ -176,6 +177,12 @@ Route::post('/reports', [ReportController::class, 'store'])->middleware('throttl
         return $request->user();
     });
     Route::patch('/user', [UserController::class, 'update']);
+    Route::get('/user/contact-numbers', [ContactNumberController::class, 'index']);
+    Route::post('/user/contact-numbers/otp', [ContactNumberController::class, 'send'])->middleware('throttle:6,1,contact-send');
+    Route::post('/user/contact-numbers/verify', [ContactNumberController::class, 'verify'])->middleware('throttle:10,1,contact-verify');
+    Route::post('/user/contact-numbers/{contact}/primary', [ContactNumberController::class, 'makePrimary'])
+        ->whereNumber('contact')->middleware('throttle:5,1,contact-primary');
+    Route::delete('/user/contact-numbers/{contact}', [ContactNumberController::class, 'destroy'])->whereNumber('contact');
     Route::post('/user/email/code', [\App\Http\Controllers\EmailChangeController::class, 'send'])
         ->middleware('throttle:5,1,email-change-send');
     Route::post('/user/email/confirm', [\App\Http\Controllers\EmailChangeController::class, 'confirm'])

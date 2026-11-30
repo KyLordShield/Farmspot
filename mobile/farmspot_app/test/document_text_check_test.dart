@@ -55,6 +55,19 @@ void main() {
       expect(DocumentTextCheck.looksLikeDocument(text, isId: true), isFalse);
     }
   });
+  test('only a matching business clearance can omit its expiry date', () {
+    String? check(String text) => DocumentTextCheck.permitError(
+      'Juan Dela Cruz',
+      text,
+      now: DateTime.utc(2026, 11, 29),
+    );
+    expect(check('Barangay Business Clearance Owner Juan Dela Cruz'), isNull);
+    expect(check('Business Clearance Owner Juan Dela Cruz'), isNull);
+    expect(check('Business Clearance Owner Ana Reyes'), contains('does not match'));
+    expect(check('Business Clearance Owner Juan Dela Cruz Valid until 2026-11-28'), contains('expired'));
+    expect(check('Business Clearance Owner Juan Dela Cruz Valid until unreadable'), contains('expiry date'));
+    expect(check('Business Permit Owner Juan Dela Cruz attached Business Clearance'), contains('expiry date'));
+  });
   test('ID and permit screening use different document clues', () {
     const id = 'PHILIPPINE IDENTIFICATION NAME Juan Dela Cruz ADDRESS Manila';
     const permit = 'BUSINESS PERMIT OWNER Juan Dela Cruz FARM Manila';

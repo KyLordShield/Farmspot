@@ -9,6 +9,7 @@ use App\Support\MobileNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class UserController extends Controller
 {
@@ -54,7 +55,11 @@ class UserController extends Controller
         }
 
         if (array_key_exists('mobile_number', $validated)) {
-            $user->USR_MOBILE_NUMBER = $validated['mobile_number'];
+            if ($validated['mobile_number'] !== $user->USR_MOBILE_NUMBER) {
+                throw ValidationException::withMessages([
+                    'mobile_number' => 'Verify a new primary number under Contact Numbers.',
+                ]);
+            }
         }
 
         // Explicit null clears the address back to empty.

@@ -75,7 +75,7 @@ class _FarmSetupVerifyScreenState extends State<FarmSetupVerifyScreen> {
   String get _certificateSubtitle {
     final doc = _certificateDocument;
     if (doc == null) {
-      return 'Take a clear photo showing the permit title, your name, and the expiry date';
+      return 'Show the title, your name, and the expiry date. A Business Clearance without an expiry date is accepted.';
     }
     return 'Photo captured: ${doc.name}';
   }

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Farm;
 use App\Models\ListingReview;
 use App\Models\User;
+use App\Support\ContactNumbers;
 use Illuminate\Http\Request;
 
 /**
@@ -80,6 +81,9 @@ class UserProfileController extends Controller
                 'name' => trim((string) $user->USR_NAME) ?: null,
                 'address' => $user->USR_ADDRESS,
                 'phone' => $user->USR_MOBILE_NUMBER,
+                'backup_phones' => $farmer && $user->USR_STATUS === 'ACTIVE'
+                    ? ContactNumbers::backupFor($user)->orderBy('id')->pluck('mobile_number')
+                    : [],
                 'photo' => $user->USR_PHOTO_PATH,
                 // Whether this account runs any farm at all, so the badge and
                 // the report target are decided from one place.
@@ -93,6 +97,6 @@ class UserProfileController extends Controller
                 ? null
                 : round((float) $rating->rating_avg, 2),
             'rating_count' => (int) ($rating->rating_count ?? 0),
-        ]);
+        ])->header('Cache-Control', 'no-store');
     }
 }
