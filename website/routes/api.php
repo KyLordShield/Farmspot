@@ -29,9 +29,12 @@ Route::post('/paymongo/webhook', [\App\Http\Controllers\Api\PayMongoCheckoutCont
 Route::get('/legal', [\App\Http\Controllers\LegalController::class, 'index']);
 
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:registration');
+Route::post('/registration/otp', [\App\Http\Controllers\Api\RegistrationOtpController::class, 'request'])->middleware('throttle:3,1');
+Route::post('/registration/otp/verify', [\App\Http\Controllers\Api\RegistrationOtpController::class, 'verify'])->middleware('throttle:5,1');
+Route::post('/registration/otp/resend', [\App\Http\Controllers\Api\RegistrationOtpController::class, 'resend'])->middleware('throttle:3,1');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
-// Password reset for app users, by emailed 6-digit code.
+// Password reset for app users, by PhilSMS 6-digit code.
 //
 // Public, and deliberately so - someone who cannot log in is by definition not
 // holding a token. The admin panel has no equivalent; those routes and views
@@ -44,6 +47,8 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:lo
 // attempt cap in the controller is the second lock; this is the first.
 Route::post('/forgot-password', [PasswordResetController::class, 'requestCode'])
     ->middleware('throttle:3,1');
+Route::post('/forgot-password/verify', [PasswordResetController::class, 'verifyCode'])
+    ->middleware('throttle:5,1');
 Route::post('/reset-password', [PasswordResetController::class, 'resetPassword'])
     ->middleware('throttle:5,1');
 

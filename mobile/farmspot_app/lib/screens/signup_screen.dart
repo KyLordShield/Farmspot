@@ -1,5 +1,6 @@
 import '../legal/legal.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:farmspot_app/utils/input_limits.dart';
 import 'package:farmspot_app/utils/mobile_number.dart';
 import '../widgets/common_widgets.dart';
@@ -7,6 +8,7 @@ import '../widgets/password_requirements.dart';
 import '../widgets/address_area_picker.dart';
 import '../widgets/lottie_loader.dart';
 import '../services/auth_service.dart';
+import '../theme.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
 
@@ -34,6 +36,10 @@ class _SignUpScreenState extends State<SignUpScreen>
   final _addressController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _otpControllers = List.generate(6, (_) => TextEditingController());
+  final _otpFocusNodes = List.generate(6, (_) => FocusNode());
+  String? _registrationSession, _registrationToken;
+  int _resendSeconds = 0;
 
   bool _isLoading = false;
   bool _checkingLegal = false, _legalAccepted = false;
@@ -63,6 +69,8 @@ class _SignUpScreenState extends State<SignUpScreen>
     _addressController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    for (final controller in _otpControllers) { controller.dispose(); }
+    for (final node in _otpFocusNodes) { node.dispose(); }
     super.dispose();
   }
 
@@ -193,6 +201,7 @@ class _SignUpScreenState extends State<SignUpScreen>
               'privacy_acknowledged': '1',
             }
           : null,
+      registrationToken: _registrationToken ?? '',
     );
 
     if (!mounted) return;
@@ -206,6 +215,25 @@ class _SignUpScreenState extends State<SignUpScreen>
       return;
     }
     _handleRegisterError(result);
+  }
+
+  Future<void> _requestRegistrationOtp() async {
+    final emailError = _validateEmail(_emailController.text); final mobileError = _validateMobile(_mobileController.text);
+    if (emailError != null || mobileError != null) { setState(() { _emailError=emailError; _mobileError=mobileError; }); return; }
+    setState(() => _isLoading = true); showFarmLottieLoading(context, message: 'Sending verification code...');
+    final result = await AuthService.requestRegistrationOtp(name: '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim(), email: _emailController.text.trim(), mobileNumber: _mobileController.text.trim(), address: _addressController.text.trim());
+    if (!mounted) return; Navigator.of(context, rootNavigator: true).pop(); setState(() => _isLoading = false);
+    if (result.success && result.token != null) { setState(() { _registrationSession=result.token; _resendSeconds=60; }); _goToStep(2); return; }
+    setState(() { _emailError = result.statusCode == 409 ? 'That email or mobile number is already registered.' : null; _mobileError = result.statusCode == 409 ? MobileNumber.duplicateMessage : null; });
+    showFarmAlert(context, type: FarmAlertType.warning, title: 'Unable to Send Code', message: result.message ?? 'Please check your details and try again.');
+  }
+  Future<void> _verifyRegistrationOtp() async {
+    if (_registrationOtp.length != 6 || _registrationSession == null) return;
+    setState(() => _isLoading = true); showFarmLottieLoading(context, message: 'Verifying mobile number...');
+    final result = await AuthService.verifyRegistrationOtp(_registrationSession!, _registrationOtp);
+    if (!mounted) return; Navigator.of(context, rootNavigator:true).pop(); setState(() => _isLoading=false);
+    if (result.success && result.token != null) { _registrationToken=result.token; _goToStep(3); return; }
+    showFarmAlert(context,type:FarmAlertType.warning,title:'Check Your Code',message:result.message ?? 'That code is not correct.');
   }
 
   void _handleRegisterError(AuthRegisterResult result) {
@@ -401,7 +429,7 @@ class _SignUpScreenState extends State<SignUpScreen>
         _emailError = _validateEmail(_emailController.text);
         _mobileError = _validateMobile(_mobileController.text);
       });
-      if (_emailError != null || _mobileError != null) return;
+      if (_emailError != null || _mobileError != null) return; _requestRegistrationOtp(); return;
     }
     _goToStep(_step + 1);
   }
@@ -528,15 +556,77 @@ class _SignUpScreenState extends State<SignUpScreen>
     ],
   );
 
+  String get _registrationOtp => _otpControllers.map((controller) => controller.text).join();
+
+  void _onOtpChanged(int index, String value) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 1) {
+      for (var i = 0; i < 6; i++) { _otpControllers[i].text = i < digits.length ? digits[i] : ''; }
+      _otpFocusNodes[digits.length > 6 ? 5 : digits.length - 1].requestFocus();
+    } else {
+      _otpControllers[index].text = digits;
+      if (digits.isNotEmpty && index < 5) _otpFocusNodes[index + 1].requestFocus();
+    }
+    setState(() {});
+    if (!_isLoading && _registrationOtp.length == 6) _verifyRegistrationOtp();
+  }
+
+  Widget _otpStep() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        'Enter the 6-digit code sent to ${_mobileController.text.trim()}. Verification starts automatically after the last digit.',
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 13, color: Colors.black54),
+      ),
+      const SizedBox(height: 22),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: List.generate(6, (index) => SizedBox(
+          width: 46,
+          child: TextField(
+            controller: _otpControllers[index],
+            focusNode: _otpFocusNodes[index],
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.darkGreen),
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (value) => _onOtpChanged(index, value),
+            decoration: InputDecoration(
+              counterText: '',
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: AppColors.primaryGreen),
+              ),
+            ),
+          ),
+        )),
+      ),
+      const SizedBox(height: 12),
+      FarmSpotButton(
+        label: _isLoading ? 'Verifying...' : 'Verify OTP',
+        onPressed: _isLoading || _registrationOtp.length != 6
+            ? () {}
+            : _verifyRegistrationOtp,
+      ),
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: _isLoading ? null : _requestRegistrationOtp,
+        child: const Text('Resend OTP'),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    const titles = ['Your name', 'Contact details', 'Secure your account'];
+    const titles = ['Your name', 'Contact details', 'Verify mobile number', 'Secure your account'];
     const descriptions = [
       'Tell us what to call you.',
       'Add your email, mobile number and address.',
-      'Create a password and review the agreement.',
+      'Enter the code sent to your mobile number.', 'Create a password and review the agreement.',
     ];
-    final steps = [_nameStep(), _contactStep(), _passwordStep()];
+    final steps = [_nameStep(), _contactStep(), _otpStep(), _passwordStep()];
     return PopScope(
       canPop: _step == 0,
       onPopInvokedWithResult: (didPop, result) {
@@ -581,13 +671,13 @@ class _SignUpScreenState extends State<SignUpScreen>
                 const Center(child: FarmSpotLogo(size: 110)),
                 const SizedBox(height: 20),
                 Text(
-                  'Step ${_step + 1} of 3',
+                  'Step ${_step + 1} of 4',
                   style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    for (var index = 0; index < 3; index++) ...[
+                    for (var index = 0; index < 4; index++) ...[
                       if (index > 0) const SizedBox(width: 6),
                       Expanded(
                         child: AnimatedContainer(
@@ -648,9 +738,10 @@ class _SignUpScreenState extends State<SignUpScreen>
                   ),
                 ),
                 const SizedBox(height: 26),
-                FarmSpotButton(
+                if (_step != 2) FarmSpotButton(
                   label: _step < 2
                       ? 'Next'
+                      : _step == 2 ? 'Verify Mobile Number'
                       : _isLoading
                       ? 'Creating Account...'
                       : 'Create Account',

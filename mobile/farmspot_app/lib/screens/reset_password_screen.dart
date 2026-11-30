@@ -1,304 +1,224 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/auth_service.dart';
 import '../theme.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/farmspot_loader.dart';
-import '../services/auth_service.dart';
-import 'login_screen.dart';
+import '../widgets/lottie_loader.dart';
+import 'set_new_password_screen.dart';
 
-/// Step 2 of "forgot password": trade the emailed 6-digit code for a new
-/// password.
-///
-/// [debugCode] is non-null only when the backend runs with APP_ENV=local and
-/// PASSWORD_RESET_EXPOSE_CODE=true. It is surfaced in an obvious "not really
-/// emailed" banner so the flow can be tested before Gmail SMTP is configured,
-/// while making it impossible to mistake for normal behaviour.
+/// OTP verification step. A password screen is unreachable until this succeeds.
 class ResetPasswordScreen extends StatefulWidget {
-  final String email;
-  final String? debugCode;
+  final String mobileNumber;
 
-  const ResetPasswordScreen({
-    super.key,
-    required this.email,
-    this.debugCode,
-  });
+  const ResetPasswordScreen({super.key, required this.mobileNumber});
 
   @override
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
 }
 
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
-  final _codeController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _confirmController = TextEditingController();
-  final _codeFocus = FocusNode();
+  final _codeControllers = List.generate(6, (_) => TextEditingController());
+  final _codeFocusNodes = List.generate(6, (_) => FocusNode());
 
-  bool _isLoading = false;
-  bool _obscurePassword = true;
-  bool _obscureConfirm = true;
-  String? _codeError;
-  String? _passwordError;
-  String? _confirmError;
+  bool _loading = false;
+  int _seconds = 60;
+  Timer? _timer;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    // The whole point of this screen is the code, so put the cursor there.
+    _startTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _codeFocus.requestFocus();
+      if (mounted) _codeFocusNodes.first.requestFocus();
     });
   }
 
   @override
   void dispose() {
-    _codeController.dispose();
-    _passwordController.dispose();
-    _confirmController.dispose();
-    _codeFocus.dispose();
+    _timer?.cancel();
+    for (final controller in _codeControllers) {
+      controller.dispose();
+    }
+    for (final focusNode in _codeFocusNodes) {
+      focusNode.dispose();
+    }
     super.dispose();
   }
 
-  /// Matches the server's `regex:/^[0-9]{3}\s?[0-9]{3}$/`. Digits-only is
-  /// enforced by the input formatter, so anything else here is a length
-  /// problem.
-  String? _validateCode(String value) {
-    final digits = value.replaceAll(RegExp(r'\s'), '');
-    if (digits.isEmpty) return 'Please enter the 6-digit code.';
-    if (digits.length != 6) return 'The code is 6 digits long.';
-    return null;
-  }
+  String get _code => _codeControllers.map((controller) => controller.text).join();
 
-  /// Min 8 characters, matching `Password::defaults()` and the sign-up screen.
-  String? _validatePassword(String value) {
-    if (value.isEmpty) return 'Please enter a new password.';
-    if (value.length < 8) return 'Password must be at least 8 characters.';
-    return null;
-  }
-
-  String? _validateConfirm(String value) {
-    if (value.isEmpty) return 'Please confirm your new password.';
-    if (value != _passwordController.text) {
-      return 'The two passwords do not match.';
-    }
-    return null;
-  }
-
-  Future<void> _handleReset() async {
-    FocusScope.of(context).unfocus();
-
-    final codeError = _validateCode(_codeController.text);
-    final passwordError = _validatePassword(_passwordController.text);
-    final confirmError = _validateConfirm(_confirmController.text);
-    if (codeError != null || passwordError != null || confirmError != null) {
-      setState(() {
-        _codeError = codeError;
-        _passwordError = passwordError;
-        _confirmError = confirmError;
-      });
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    showFarmSpotLoading(context, message: 'Updating password...');
-
-    final result = await AuthService.resetPasswordWithCode(
-      email: widget.email,
-      code: _codeController.text,
-      password: _passwordController.text,
-    );
-
-    if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
-    setState(() => _isLoading = false);
-
-    if (result.isNetworkError) {
-      showFarmAlert(
-        context,
-        type: FarmAlertType.error,
-        icon: Icons.wifi_off_rounded,
-        title: 'No Connection',
-        message: "We couldn't reach FarmSpot. Please check your internet "
-            'connection and try again.',
-        buttonLabel: 'Try Again',
-      );
-      return;
-    }
-
-    if (result.success) {
-      // Back to log in, not to home: the reset revoked every session token,
-      // so anything behind this screen would be authenticated with a token
-      // the server no longer knows.
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-        (route) => false,
-      );
-      showFarmAlert(
-        context,
-        type: FarmAlertType.success,
-        title: 'Password Updated',
-        message: 'Your password has been changed. Please log in with your new '
-            'password.',
-      );
-      return;
-    }
-
-    if (result.statusCode == 422) {
-      // The backend sends a specific message for expired / already used /
-      // too many attempts so the user knows whether guessing again is useful.
-      final message = result.message ?? 'That code is not correct.';
-      if (_mentionsCodeProblem(message)) {
-        setState(() => _codeError = message);
+  void _startTimer() {
+    _timer?.cancel();
+    setState(() => _seconds = 60);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _seconds <= 1) {
+        timer.cancel();
+        if (mounted) setState(() => _seconds = 0);
+        return;
       }
-      showFarmAlert(
-        context,
-        type: FarmAlertType.warning,
-        title: _alertTitleFor(message),
-        message: message,
-      );
+      setState(() => _seconds--);
+    });
+  }
+
+  void _handleDigitChanged(int index, String value) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+
+    // A six-digit code copied from the SMS can be pasted into any box.
+    if (digits.length > 1) {
+      for (var i = 0; i < _codeControllers.length; i++) {
+        _codeControllers[i].text = i < digits.length ? digits[i] : '';
+      }
+      final lastFilledIndex = digits.length > 6 ? 5 : digits.length - 1;
+      _codeFocusNodes[lastFilledIndex].requestFocus();
+      setState(() {});
+      _verifyWhenComplete();
       return;
     }
 
-    if (result.statusCode == 429) {
-      showFarmAlert(
-        context,
-        type: FarmAlertType.warning,
-        icon: Icons.timer_outlined,
-        title: 'Too Many Attempts',
-        message: 'Too many attempts. Please wait a minute before trying '
-            'again.',
-      );
-      return;
-    }
-
-    showFarmAlert(
-      context,
-      type: FarmAlertType.error,
-      title: 'Something Went Wrong',
-      message: 'We could not update your password right now. Please try again '
-          'in a moment.',
+    _codeControllers[index].text = digits;
+    _codeControllers[index].selection = TextSelection.collapsed(
+      offset: _codeControllers[index].text.length,
     );
+
+    if (digits.isNotEmpty && index < _codeFocusNodes.length - 1) {
+      _codeFocusNodes[index + 1].requestFocus();
+    }
+    setState(() => _error = null);
+    _verifyWhenComplete();
   }
 
-  bool _mentionsCodeProblem(String message) {
-    final lower = message.toLowerCase();
-    return lower.contains('code') ||
-        lower.contains('attempt') ||
-        lower.contains('expired');
+  void _handleKey(int index, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.backspace &&
+        _codeControllers[index].text.isEmpty &&
+        index > 0) {
+      _codeFocusNodes[index - 1].requestFocus();
+    }
   }
 
-  String _alertTitleFor(String message) {
-    final lower = message.toLowerCase();
-    if (lower.contains('expired')) return 'Code Expired';
-    if (lower.contains('too many')) return 'Too Many Attempts';
-    if (lower.contains('already')) return 'Code Already Used';
-    return 'Check Your Code';
+  void _verifyWhenComplete() {
+    if (!_loading && _code.length == 6) {
+      _verify();
+    }
   }
 
-  Future<void> _resendCode() async {
+  Future<void> _verify() async {
+    if (_loading || _code.length != 6) return;
+
     FocusScope.of(context).unfocus();
+    setState(() => _loading = true);
+    // Use the same branded intro/loading Lottie while the verified user moves
+    // into the password-reset step.
+    showFarmLottieLoading(context, message: 'Verifying OTP...');
 
-    setState(() => _isLoading = true);
-    showFarmSpotLoading(context, message: 'Sending a new code...');
-
-    final result = await AuthService.requestPasswordResetCode(widget.email);
+    final result = await AuthService.verifyPasswordResetCode(
+      mobileNumber: widget.mobileNumber,
+      code: _code,
+    );
 
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pop();
-    setState(() {
-      _isLoading = false;
-      // A fresh code invalidates the previous attempt count server-side.
-      _codeError = null;
-    });
+    setState(() => _loading = false);
 
-    if (result.isNetworkError) {
-      showFarmAlert(
-        context,
-        type: FarmAlertType.error,
-        icon: Icons.wifi_off_rounded,
-        title: 'No Connection',
-        message: "We couldn't reach FarmSpot. Please check your internet "
-            'connection and try again.',
-        buttonLabel: 'Try Again',
+    if (result.success && result.resetToken != null) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => SetNewPasswordScreen(
+            mobileNumber: widget.mobileNumber,
+            resetToken: result.resetToken!,
+          ),
+        ),
       );
       return;
     }
 
-    if (result.success) {
-      showFarmAlert(
-        context,
-        type: FarmAlertType.success,
-        title: 'New Code Sent',
-        message: 'If that email belongs to a FarmSpot account, a fresh code is '
-            'on its way. Enter it below.',
-      );
-      return;
-    }
-
-    if (result.statusCode == 429) {
-      showFarmAlert(
-        context,
-        type: FarmAlertType.warning,
-        icon: Icons.timer_outlined,
-        title: 'Too Many Requests',
-        message: 'You have requested several codes just now. Please wait a '
-            'minute before asking for another one.',
-      );
-      return;
-    }
-
+    final message = result.isNetworkError
+        ? 'Check your internet connection and try again.'
+        : (result.message ?? 'We could not verify that OTP.');
+    setState(() => _error = message);
     showFarmAlert(
       context,
-      type: FarmAlertType.error,
-      title: 'Something Went Wrong',
-      message: 'We could not send a new code right now. Please try again in '
-          'a moment.',
+      type: FarmAlertType.warning,
+      title: result.isNetworkError ? 'No Connection' : 'Check Your OTP',
+      message: message,
     );
   }
 
-  Widget _buildDebugCodeBanner() {
-    final code = widget.debugCode;
-    if (code == null) return const SizedBox.shrink();
+  Future<void> _resend() async {
+    if (_seconds > 0 || _loading) return;
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.warningSoft,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.warningAmber),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Icon(Icons.science_outlined,
-                  size: 18, color: AppColors.warningAmber),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Local test mode - not emailed',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.darkGreen,
-                  ),
-                ),
-              ),
-            ],
+    setState(() => _loading = true);
+    showFarmLottieLoading(context, message: 'Sending a new OTP...');
+    final result = await AuthService.requestPasswordResetCode(widget.mobileNumber);
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    setState(() => _loading = false);
+
+    if (!result.success) {
+      showFarmAlert(
+        context,
+        type: FarmAlertType.warning,
+        title: 'Unable to Send OTP',
+        message: result.message ?? 'Please try again later.',
+      );
+      return;
+    }
+
+    for (final controller in _codeControllers) {
+      controller.clear();
+    }
+    setState(() => _error = null);
+    _codeFocusNodes.first.requestFocus();
+    _startTimer();
+    showFarmAlert(
+      context,
+      type: FarmAlertType.success,
+      title: 'OTP Sent',
+      message: 'If the number belongs to a FarmSpot account, a new OTP is on its way.',
+    );
+  }
+
+  Widget _buildOtpBox(int index) {
+    return SizedBox(
+      width: 46,
+      child: Focus(
+        onKeyEvent: (_, event) {
+          _handleKey(index, event);
+          return KeyEventResult.ignored;
+        },
+        child: TextField(
+          controller: _codeControllers[index],
+          focusNode: _codeFocusNodes[index],
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+            color: AppColors.darkGreen,
           ),
-          const SizedBox(height: 8),
-          Text(
-            code,
-            style: const TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 6,
-              color: AppColors.darkGreen,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (value) => _handleDigitChanged(index, value),
+          decoration: InputDecoration(
+            counterText: '',
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(
+                color: _error == null ? AppColors.primaryGreen : Colors.red.shade400,
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: AppColors.primaryGreen, width: 2),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -306,7 +226,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      resizeToAvoidBottomInset: true,
       body: SingleChildScrollView(
         child: Column(
           children: [
@@ -314,12 +233,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             const SizedBox(height: 8),
             const FarmSpotLogo(size: 190),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+              padding: const EdgeInsets.all(24),
               child: Column(
                 children: [
                   const Text(
-                    'Reset Your Password',
-                    textAlign: TextAlign.center,
+                    'Verify Your OTP',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
@@ -328,90 +246,44 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Enter the 6-digit code we emailed to\n${widget.email}',
+                    'Enter the 6-digit code sent by SMS to ${widget.mobileNumber}.',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.4,
-                      color: Colors.black54,
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  _buildDebugCodeBanner(),
-                  FarmSpotTextField(
-                    hint: '6-digit code',
-                    controller: _codeController,
-                    focusNode: _codeFocus,
-                    keyboardType: TextInputType.number,
-                    errorText: _codeError,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(6),
-                    ],
-                    onChanged: (_) {
-                      if (_codeError != null) {
-                        setState(() => _codeError = null);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  FarmSpotTextField(
-                    hint: 'new password',
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    errorText: _passwordError,
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        color: Colors.black45,
-                      ),
-                      onPressed: () =>
-                          setState(() => _obscurePassword = !_obscurePassword),
-                    ),
-                    onChanged: (_) {
-                      if (_passwordError != null) {
-                        setState(() => _passwordError = null);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  FarmSpotTextField(
-                    hint: 'confirm new password',
-                    controller: _confirmController,
-                    obscureText: _obscureConfirm,
-                    errorText: _confirmError,
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscureConfirm
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        color: Colors.black45,
-                      ),
-                      onPressed: () =>
-                          setState(() => _obscureConfirm = !_obscureConfirm),
-                    ),
-                    onChanged: (_) {
-                      if (_confirmError != null) {
-                        setState(() => _confirmError = null);
-                      }
-                    },
+                    style: const TextStyle(fontSize: 13, height: 1.4, color: Colors.black54),
                   ),
                   const SizedBox(height: 26),
-                  FarmSpotButton(
-                    label: _isLoading ? 'Updating...' : 'Set New Password',
-                    onPressed: _isLoading ? () {} : () => _handleReset(),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(6, _buildOtpBox),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Verification starts automatically after the last digit. You can also use the button below.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
                   ),
                   const SizedBox(height: 20),
+                  FarmSpotButton(
+                    label: _loading ? 'Verifying...' : 'Verify OTP',
+                    onPressed: _loading || _code.length != 6 ? () {} : _verify,
+                  ),
+                  const SizedBox(height: 12),
                   TextButton(
-                    onPressed: _isLoading ? () {} : () => _resendCode(),
-                    child: const Text(
-                      "Didn't get a code? Send again",
-                      style: TextStyle(
+                    onPressed: _seconds > 0 || _loading ? null : _resend,
+                    child: Text(
+                      _seconds > 0
+                          ? 'Resend available in $_seconds seconds'
+                          : "Didn't get it? Send a new OTP",
+                      style: const TextStyle(
                         color: AppColors.primaryGreen,
                         fontWeight: FontWeight.bold,
-                        fontSize: 14,
                       ),
                     ),
                   ),

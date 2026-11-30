@@ -25,7 +25,7 @@ class PasswordResetCode extends Model
      * main thing standing between an attacker and a taken-over account; the
      * attempt cap is the second thing.
      */
-    public const EXPIRY_MINUTES = 10;
+    public const EXPIRY_MINUTES = 5;
 
     /**
      * Wrong guesses allowed before the code is locked for good.
@@ -59,6 +59,10 @@ class PasswordResetCode extends Model
         'RSTC_EXPIRES_AT',
         'RSTC_ATTEMPTS',
         'RSTC_CONSUMED_AT',
+        'RSTC_VERIFIED_AT',
+        'RSTC_AUTH_TOKEN_HASH',
+        'RSTC_AUTH_EXPIRES_AT',
+        'RSTC_SENT_AT',
         'RSTC_CREATED_AT',
     ];
 
@@ -67,6 +71,7 @@ class PasswordResetCode extends Model
      */
     protected $hidden = [
         'RSTC_CODE_HASH',
+        'RSTC_AUTH_TOKEN_HASH',
     ];
 
     protected function casts(): array
@@ -76,6 +81,9 @@ class PasswordResetCode extends Model
             'RSTC_CONSUMED_AT' => 'datetime',
             'RSTC_CREATED_AT' => 'datetime',
             'RSTC_ATTEMPTS' => 'integer',
+            'RSTC_VERIFIED_AT' => 'datetime',
+            'RSTC_AUTH_EXPIRES_AT' => 'datetime',
+            'RSTC_SENT_AT' => 'datetime',
         ];
     }
 
@@ -98,6 +106,16 @@ class PasswordResetCode extends Model
         return (int) config('auth.password_reset_code.max_attempts', self::MAX_ATTEMPTS);
     }
 
+    public static function resendCooldownSeconds(): int
+    {
+        return (int) config('auth.password_reset_code.resend_cooldown_seconds', 60);
+    }
+
+    public static function authorizationExpiryMinutes(): int
+    {
+        return (int) config('auth.password_reset_code.authorization_expiry_minutes', 5);
+    }
+
     /**
      * Whether this code can still be used, and if not, why.
      *
@@ -115,7 +133,7 @@ class PasswordResetCode extends Model
             return 'expired';
         }
 
-        if ($this->RSTC_ATTEMPTS >= self::maxAttempts()) {
+        if ($this->RSTC_ATTEMPTS >= static::maxAttempts()) {
             return 'locked';
         }
 
