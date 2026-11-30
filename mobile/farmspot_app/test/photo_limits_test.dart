@@ -243,12 +243,57 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('When will this crop be available?'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('When will this crop be ready?'), findsOneWidget);
+    expect(find.text('Ready for buyers today.'), findsOneWidget);
+    expect(
+      find.text('Still growing. Set an expected harvest date.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Available Now'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Crop photo'), findsOneWidget);
     expect(find.text('CROP NAME'), findsNothing);
+  });
+
+  testWidgets('closing the crop availability sheet returns to My Farm', (
+    tester,
+  ) async {
+    var captures = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => AddCropScreen(
+                    isFirstCrop: true,
+                    farmId: 'FARM01',
+                    openCameraOnStart: true,
+                    loadCategories: () async => [],
+                    selectPhotos: (_) async {
+                      captures++;
+                      return [];
+                    },
+                  ),
+                ),
+              ),
+              child: const Text('Add Crop'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Add Crop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(AddCropScreen), findsNothing);
+    expect(find.text('Add Crop'), findsOneWidget);
+    expect(captures, 0);
   });
 
   testWidgets(

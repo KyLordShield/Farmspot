@@ -237,22 +237,64 @@ class _AddCropScreenState extends State<AddCropScreen> {
   }
 
   Future<void> _startCropListing() async {
-    final mode = await showDialog<AvailabilityStatus>(
+    final mode = await showModalBottomSheet<AvailabilityStatus>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('When will this crop be available?'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () =>
-                Navigator.pop(context, AvailabilityStatus.availableNow),
-            child: const Text('Available Now'),
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'When will this crop be ready?',
+                      style: Theme.of(sheetContext).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(sheetContext),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SelectableOptionTile(
+                icon: Icons.shopping_basket_outlined,
+                title: 'Available Now',
+                subtitle: 'Ready for buyers today.',
+                selected: false,
+                trailingIcon: Icons.chevron_right,
+                onTap: () => Navigator.pop(
+                  sheetContext,
+                  AvailabilityStatus.availableNow,
+                ),
+              ),
+              SelectableOptionTile(
+                icon: Icons.calendar_today_outlined,
+                title: 'Soon to Harvest',
+                subtitle: 'Still growing. Set an expected harvest date.',
+                selected: false,
+                trailingIcon: Icons.chevron_right,
+                onTap: () => Navigator.pop(
+                  sheetContext,
+                  AvailabilityStatus.soonToHarvest,
+                ),
+              ),
+            ],
           ),
-          SimpleDialogOption(
-            onPressed: () =>
-                Navigator.pop(context, AvailabilityStatus.soonToHarvest),
-            child: const Text('Soon to Harvest'),
-          ),
-        ],
+        ),
       ),
     );
     if (!mounted) return;

@@ -653,6 +653,7 @@ class SelectableOptionTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final TextStyle? subtitleStyle;
+  final IconData? trailingIcon;
   final bool selected;
   final VoidCallback? onTap;
 
@@ -664,6 +665,7 @@ class SelectableOptionTile extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.subtitleStyle,
+    this.trailingIcon,
     this.iconColor = AppColors.primaryGreen,
   });
 
@@ -705,7 +707,9 @@ class SelectableOptionTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (selected)
+            if (trailingIcon != null)
+              Icon(trailingIcon, color: AppColors.primaryGreen, size: 20)
+            else if (selected)
               const Icon(
                 Icons.check_circle,
                 color: AppColors.primaryGreen,
