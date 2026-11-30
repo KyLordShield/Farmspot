@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\AiChatController;
+use App\Http\Controllers\Api\FarmerPhotoAiController;
 use App\Http\Controllers\Api\Admin\SellerRequestController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -139,6 +140,9 @@ Route::delete('/farms/{farmId}/photos/{photoId}', [FarmController::class, 'destr
     // Farming assistant. Throttled per user to sit under the provider's free
     // 30 requests/minute, so one client cannot eat the shared budget.
     Route::post('/ai/chat', [AiChatController::class, 'chat'])->middleware('throttle:20,1');
+
+    Route::post('/ai/estimate-harvest', [FarmerPhotoAiController::class, 'estimateHarvest'])
+        ->middleware('throttle:harvest-estimate');
 
     // In-app buyer <-> seller messaging.
     Route::get('/conversations', [ConversationController::class, 'index']);

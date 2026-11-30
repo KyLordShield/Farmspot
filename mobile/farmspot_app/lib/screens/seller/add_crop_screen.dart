@@ -11,6 +11,7 @@ import 'package:lottie/lottie.dart';
 import '../../models/crop_category.dart';
 import '../../models/crop_shelf_life.dart';
 import '../../models/listing.dart';
+import '../../services/farmer_photo_ai_service.dart';
 import '../../services/farm_service.dart';
 import '../../services/image_detect_service.dart';
 import '../../services/listing_service.dart';
@@ -63,6 +64,7 @@ class AddCropScreen extends StatefulWidget {
   final Future<List<XFile>> Function(int remaining)? selectPhotos;
   final Future<List<CropCategory>> Function() loadCategories;
   final Future<List<DetectedCrop>> Function(XFile) detectCrops;
+  final Future<Map<String, dynamic>> Function(XFile, String) estimateHarvest;
   final bool openCameraOnStart;
 
   const AddCropScreen({
@@ -74,6 +76,7 @@ class AddCropScreen extends StatefulWidget {
     this.selectPhotos,
     this.loadCategories = ListingService.fetchCropCategories,
     this.detectCrops = ImageDetectService.detectListingCrops,
+    this.estimateHarvest = FarmerPhotoAiService.estimateHarvest,
     this.openCameraOnStart = false,
   });
 
@@ -133,6 +136,20 @@ class _AddCropScreenState extends State<AddCropScreen> {
   int _upcomingScanAttempts = 0;
 
   bool get _locksNewListingMode => widget.openCameraOnStart && !_isEditing;
+  bool get _usesPhotoHarvest =>
+      _locksNewListingMode && _status == AvailabilityStatus.soonToHarvest;
+
+  // The model's local labels for tomato and green beans differ from the API IDs.
+  static const _photoHarvestCrops = {
+    'cabbage': 'cabbage',
+    'cucumber': 'cucumber',
+    'lettuce': 'lettuce',
+    'kamatis': 'tomato',
+    'chayote': 'chayote',
+    'chili': 'chili',
+    'green_bean': 'beans',
+    'bok_choy': 'bok_choy',
+  };
   DetectedCrop? _confirmedUpcomingDetection;
   String? _scanMessage;
   String? _suggestedDescription;
@@ -248,38 +265,6 @@ class _AddCropScreenState extends State<AddCropScreen> {
       _choosingListingMode = false;
     });
     await _captureCropPhoto(PhotoLimits.listing);
-  }
-
-  int? get _daysFromTransplant =>
-      switch (_cropKeyForName(_cropLabelCtrl.text)) {
-        'kamatis' => 60, // Philippine DA Tomato Production Guide (55–65 DAT).
-        'cabbage' => 58, // DA–ATI Cabbage Production Guide (55–60 DAT).
-        _ => null,
-      };
-
-  Future<void> _suggestFromTransplantDate() async {
-    final days = _daysFromTransplant;
-    if (days == null) return;
-    final planted = await showDatePicker(
-      context: context,
-      helpText: 'Select transplant date',
-      initialDate: DateUtils.addDaysToDate(_today, -days),
-      firstDate: DateUtils.addDaysToDate(_today, -365),
-      lastDate: _today,
-      initialEntryMode: DatePickerEntryMode.calendarOnly,
-    );
-    if (!mounted || planted == null) return;
-    final suggested = DateUtils.addDaysToDate(planted, days);
-    setState(() {
-      if (suggested.isBefore(_today) || suggested.isAfter(_lastHarvestDate)) {
-        _submitError =
-            'The guide’s date is outside the listing window. Pick the expected date for this batch.';
-        return;
-      }
-      _harvestDate = suggested;
-      _harvestDateSuggested = true;
-      _submitError = null;
-    });
   }
 
   Future<bool> _confirmUpcomingCrop() async {
@@ -398,6 +383,10 @@ class _AddCropScreenState extends State<AddCropScreen> {
         });
         return;
       }
+      if (_usesPhotoHarvest) {
+        await _estimateDateFromPhoto();
+        if (!mounted) return;
+      }
       accepted = accepted.skip(1).toList();
     }
     if (accepted.isEmpty) return;
@@ -471,8 +460,7 @@ class _AddCropScreenState extends State<AddCropScreen> {
 
     String? message;
     try {
-      final upcoming =
-          _locksNewListingMode && _status == AvailabilityStatus.soonToHarvest;
+      final upcoming = _usesPhotoHarvest;
       if (upcoming) _upcomingScanAttempts++;
       List<DetectedCrop> detections;
       try {
@@ -858,6 +846,39 @@ class _AddCropScreenState extends State<AddCropScreen> {
         _harvestDate = picked;
         _harvestDateSuggested = false;
       });
+    }
+  }
+
+  Future<void> _estimateDateFromPhoto() async {
+    final photo = _detectedPhoto;
+    final cropKey = _cropKeyForName(_cropLabelCtrl.text);
+    final crop = _photoHarvestCrops[cropKey];
+    if (!_usesPhotoHarvest || photo == null || crop == null) return;
+
+    try {
+      final result = await withFarmLottieLoading(
+        context,
+        () => widget.estimateHarvest(photo, crop),
+        message: 'Estimating harvest from your photo…',
+      );
+      if (!mounted || _detectedPhoto != photo || !_usesPhotoHarvest) return;
+
+      final date = DateTime.tryParse(
+        result['predicted_harvest_date'] as String? ?? '',
+      );
+      if (date == null ||
+          date.isBefore(_today) ||
+          date.isAfter(_lastHarvestDate) ||
+          (_harvestDate != null && !_harvestDateSuggested)) {
+        return;
+      }
+      setState(() {
+        _harvestDate = date;
+        _harvestDateSuggested = true;
+        _submitError = null;
+      });
+    } catch (_) {
+      // The farmer can still choose a date in the calendar.
     }
   }
 
@@ -1503,21 +1524,13 @@ class _AddCropScreenState extends State<AddCropScreen> {
                   if (_status == AvailabilityStatus.soonToHarvest) ...[
                     const SizedBox(height: 18),
                     const FieldLabel('EXPECTED HARVEST DATE'),
-                    if (_locksNewListingMode && _daysFromTransplant != null)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: _suggestFromTransplantDate,
-                          child: const Text('Suggest from transplant date'),
-                        ),
-                      ),
                     SelectableOptionTile(
                       icon: Icons.calendar_today_outlined,
                       title: _harvestDate != null
                           ? _formatDate(_harvestDate!)
                           : 'Pick a date',
                       subtitle: _harvestDate != null
-                          ? (_harvestDateSuggested
+                          ? (_harvestDateSuggested && !_usesPhotoHarvest
                                 ? 'Suggested date. Tap to adjust for your crop.'
                                 : 'Tap to change the date')
                           : 'When will the crop be ready?',

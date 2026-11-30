@@ -44,6 +44,18 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(180)->by($identity($request)));
         RateLimiter::for('website', fn (Request $request) =>
             Limit::perMinute(120)->by($identity($request)));
+        RateLimiter::for('harvest-estimate', function (Request $request) use ($identity) {
+            $limited = fn (Request $request, array $headers) => response()->json([
+                'success' => false,
+                'message' => 'Too many harvest estimates. Please try again later.',
+                'data' => null,
+            ], 429, $headers);
+
+            return [
+                Limit::perMinute(4)->by('minute:'.$identity($request))->response($limited),
+                Limit::perDay(40)->by('day:'.$identity($request))->response($limited),
+            ];
+        });
         RateLimiter::for('writes', fn (Request $request) => $request->isMethodSafe()
             ? Limit::none()
             : Limit::perMinute(60)->by($identity($request)));

@@ -25,4 +25,23 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['code', 'email_code']);
+        $exceptions->shouldRenderJsonWhen(fn ($request, $exception) =>
+            $request->expectsJson() || $request->is('api/ai/estimate-harvest'));
+        $exceptions->respond(function ($response, $exception, $request) {
+            if (! $request->is('api/ai/estimate-harvest')) {
+                return $response;
+            }
+            $status = $response->getStatusCode();
+            $message = match ($status) {
+                401 => 'Sign in to use farmer photo AI.',
+                403 => 'Your account cannot access farmer photo AI.',
+                413 => 'Choose a photo up to 5 MB.',
+                429 => 'Too many requests. Please try again later.',
+                default => 'Farmer photo AI is temporarily unavailable. Please try again later.',
+            };
+            $headers = $response->headers->all();
+            unset($headers['content-type']);
+
+            return response()->json(['success' => false, 'message' => $message, 'data' => null], $status, $headers);
+        });
     })->create();
