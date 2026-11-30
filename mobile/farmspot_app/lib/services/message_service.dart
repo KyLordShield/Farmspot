@@ -80,13 +80,26 @@ class MessageService implements MessagesGateway {
 
   @override
   Future<List<ChatMessage>> fetchMessages(String conversationId,
-      {String? after}) async {
+      {String? after}) async =>
+      (await fetchThread(conversationId, after: after)).messages;
+
+  Future<({List<ChatMessage> messages, Conversation? conversation})> fetchThread(
+    String conversationId, {
+    String? after,
+  }) async {
     final query = after == null || after.isEmpty ? '' : '?after=$after';
     final response = await _get('/conversations/$conversationId/messages$query');
-    final list = _data(response)['messages'] as List? ?? const [];
-    return list
-        .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final data = _data(response);
+    final list = data['messages'] as List? ?? const [];
+    final conversation = data['conversation'];
+    return (
+      messages: list
+          .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      conversation: conversation is Map<String, dynamic>
+          ? Conversation.fromJson(conversation)
+          : null,
+    );
   }
 
   /// Posts a message and returns the stored row, so the bubble the user just

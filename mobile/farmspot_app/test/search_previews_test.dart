@@ -278,6 +278,25 @@ void main() {
   });
 
   group('UserProfileScreen', () {
+    testWidgets('shows Active with a green dot for recent activity', (tester) async {
+      final profile = UserProfile.fromJson({
+        'user': {
+          'id': 'BUYER1',
+          'name': 'Buyer',
+          'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+        },
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UserProfileScreen(userId: profile.id, initialProfile: profile),
+        ),
+      );
+
+      expect(find.text('Active'), findsOneWidget);
+      expect(find.byIcon(Icons.circle), findsOneWidget);
+    });
+
     testWidgets('a seller shows their contact details and farms', (
       tester,
     ) async {
@@ -306,7 +325,7 @@ void main() {
 
       expect(find.text('Rejean Libando'), findsWidgets);
       expect(find.text('Seller'), findsOneWidget);
-      expect(find.text('Contact number'), findsOneWidget);
+      expect(find.text('Primary Contact'), findsOneWidget);
       expect(find.text('09294262530'), findsOneWidget);
       expect(find.text('Address'), findsOneWidget);
       expect(find.text('Agus, Ibabao'), findsOneWidget);

@@ -202,6 +202,24 @@ Future<void> _pumpChat(
 }
 
 void main() {
+  testWidgets('shows when the other participant was last active', (tester) async {
+    final json = conversationJson();
+    final other = json['other_party'] as Map<String, dynamic>;
+    other['status'] = 'ACTIVE';
+    other['last_seen_at'] = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(minutes: 3, seconds: 15))
+        .toIso8601String();
+
+    await _pumpChat(
+      tester,
+      FakeGateway(),
+      conversation: Conversation.fromJson(json),
+    );
+
+    expect(find.text('Active 3 minutes ago'), findsOneWidget);
+  });
+
   test('Conversation parses the server payload, including unread and role', () {
     final c = Conversation.fromJson(conversationJson(unread: 3));
 

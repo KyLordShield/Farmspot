@@ -348,23 +348,12 @@
 
     /* --- Validation summary toast --------------------------------------------- */
 
-    function isInsideCategoryPanel(element) {
-        var node = element;
-        while (node && node !== document) {
-            if (node.id === 'categoryPanel') {
-                return true;
-            }
-            node = node.parentElement;
-        }
-        return false;
-    }
-
     function validationSummaryToast(promotedErrors) {
         if (!hasSwal() || promotedErrors > 0) {
             return;
         }
         var invalid = document.querySelector('.is-invalid');
-        if (!invalid || isInsideCategoryPanel(invalid)) {
+        if (!invalid) {
             return;
         }
         var options = toastDefaults();

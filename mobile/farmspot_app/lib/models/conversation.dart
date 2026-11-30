@@ -43,6 +43,7 @@ class Conversation {
   /// 'BUYER' or 'SELLER' — which side of this thread the signed-in user is on.
   final String myRole;
   final String? otherPartyStatus;
+  final DateTime? otherPartyLastSeenAt;
 
   const Conversation({
     required this.id,
@@ -63,6 +64,7 @@ class Conversation {
     this.unreadCount = 0,
     this.myRole = 'BUYER',
     this.otherPartyStatus,
+    this.otherPartyLastSeenAt,
   });
 
   bool get isSellerSide => myRole == 'SELLER';
@@ -138,6 +140,7 @@ class Conversation {
       unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
       myRole: json['my_role'] as String? ?? 'BUYER',
       otherPartyStatus: other?['status'] as String?,
+      otherPartyLastSeenAt: _parseDate(other?['last_seen_at']),
     );
   }
 

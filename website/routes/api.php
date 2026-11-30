@@ -82,7 +82,7 @@ Route::get('/sellers/{farmerId}', [SellerDirectoryController::class, 'show']);
 // row. Keyed on the account so a pure buyer (no farmer row) can be shown too.
 Route::get('/users/{userId}/profile', [UserProfileController::class, 'show']);
 
-Route::middleware(['auth:sanctum', 'active'])->group(function () {
+Route::middleware(['auth:sanctum', 'active', \App\Http\Middleware\RecordLastSeen::class])->group(function () {
     Route::post('/image-search/detect', [\App\Http\Controllers\Api\ImageDetectController::class, 'detect'])->middleware('throttle:10,1');
     Route::get('/legal/acceptances', [\App\Http\Controllers\LegalController::class, 'acceptances']);
     Route::post('/legal/acceptances', [\App\Http\Controllers\LegalController::class, 'accept'])->middleware('throttle:20,1');

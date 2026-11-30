@@ -49,25 +49,8 @@ class ListingController extends Controller
 
         return view('listings', [
             'listings' => $listings,
-            // withCount on all three referencing tables, because the category
-            // panel disables delete on any of them. Counting listings alone would
-            // light the button up green on a category that analytics rows still
-            // point at, and the delete would come back as a foreign key error.
-            'categories' => $this->categoriesForPanel(),
+            'categories' => CropCategory::orderBy('CAT_NAME')->get(),
         ]);
-    }
-
-    /**
-     * Every category, with how many rows still reference it.
-     *
-     * Ordered by name because that is the order the panel lists them in and the
-     * order the filter dropdown above the table uses.
-     */
-    private function categoriesForPanel()
-    {
-        return CropCategory::withCount(['listings', 'insights', 'trends'])
-            ->orderBy('CAT_NAME')
-            ->get();
     }
 
     public function show($id)

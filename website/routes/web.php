@@ -3,7 +3,6 @@
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\AnalyticsController;
-use App\Http\Controllers\CropCategoryController;
 use App\Http\Controllers\ListingController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\UserController;
@@ -43,17 +42,6 @@ Route::middleware(['auth', 'admin', 'admin.mfa', \App\Http\Middleware\RecordAdmi
     Route::put('/listings/{id}', [ListingController::class, 'update'])->name('listings.update');
     Route::delete('/listings/{id}', [ListingController::class, 'destroy'])->name('listings.destroy');
 
-    // Crop categories, managed from a panel on the Listings page rather than from a
-    // page of their own — a category only matters here because of the listings it
-    // classifies, and an extra nav item for five rows is not worth it.
-    //
-    // There is deliberately no GET /categories: the only way to see the list is
-    // alongside the listings it filters, which keeps the two in one place. The
-    // writes are real POST/PUT/DELETE rather than an ajax endpoint, so they carry
-    // CSRF protection like every other admin action.
-    Route::post('/categories', [CropCategoryController::class, 'store'])->name('categories.store');
-    Route::put('/categories/{id}', [CropCategoryController::class, 'update'])->name('categories.update');
-    Route::delete('/categories/{id}', [CropCategoryController::class, 'destroy'])->name('categories.destroy');
     Route::get('/reports', [ReportController::class, 'index'])->name('reports');
     // The mass-report drill-down has to be declared before the {id} wildcard,
     // or "flagged" is just another report id and these pages become unreachable.

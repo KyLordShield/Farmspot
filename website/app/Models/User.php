@@ -63,6 +63,7 @@ class User extends Authenticatable
      * The attributes that should be hidden for serialization.
      */
     protected $hidden = [
+        'last_seen_at',
         'USR_PASSWORD',
         'USR_MFA_SECRET',
         'USR_MFA_LAST_STEP',
@@ -71,6 +72,7 @@ class User extends Authenticatable
     protected $appends = ['USR_IS_PREMIUM'];
 
     protected $casts = [
+        'last_seen_at' => 'datetime',
         'USR_PREMIUM_STARTED_AT' => 'datetime',
         'USR_PREMIUM_EXPIRES_AT' => 'datetime',
     ];

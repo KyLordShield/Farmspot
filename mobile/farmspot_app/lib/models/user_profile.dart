@@ -16,6 +16,7 @@ class UserProfile {
 
   /// Cloudinary URL of the account's profile photo, or null when none is set.
   final String? photo;
+  final DateTime? lastSeenAt;
 
   /// Whether this account runs any farm (has a farmer record). Decides the
   /// role badge and the report target.
@@ -40,6 +41,7 @@ class UserProfile {
     this.phone,
     this.backupPhones = const [],
     this.photo,
+    this.lastSeenAt,
     this.isSeller = false,
     this.farmerId,
     this.farmCount = 0,
@@ -64,6 +66,7 @@ class UserProfile {
       phone: user['phone'] as String?,
       backupPhones: (user['backup_phones'] as List?)?.whereType<String>().toList() ?? const [],
       photo: user['photo'] as String?,
+      lastSeenAt: DateTime.tryParse(user['last_seen_at'] as String? ?? ''),
       isSeller: user['is_seller'] == true,
       farmerId: user['farmer_id'] as String?,
       farmCount: (json['farm_count'] as num?)?.toInt() ?? 0,

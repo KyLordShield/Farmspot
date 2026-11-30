@@ -6,6 +6,7 @@ import '../models/report.dart';
 import '../models/user_profile.dart';
 import '../services/search_service.dart';
 import '../theme.dart';
+import '../widgets/activity_status.dart';
 import '../widgets/lottie_loader.dart';
 import '../widgets/report_sheet.dart';
 import '../widgets/search_widgets.dart';
@@ -244,6 +245,10 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                 ),
               ),
             ),
+            if (profile.lastSeenAt case final lastSeenAt?) ...[
+              const SizedBox(height: 6),
+              ActivityStatus(lastSeenAt: lastSeenAt, textColor: Colors.white),
+            ],
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),

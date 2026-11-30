@@ -623,6 +623,9 @@ class ConversationController extends Controller
                 'name' => $otherUser?->USR_NAME,
                 'photo' => $otherUser?->USR_PHOTO_PATH,
                 'status' => $otherUser?->USR_STATUS,
+                'last_seen_at' => $otherUser?->USR_STATUS === 'ACTIVE'
+                    ? $this->utc($otherUser->last_seen_at)
+                    : null,
             ],
         ];
     }

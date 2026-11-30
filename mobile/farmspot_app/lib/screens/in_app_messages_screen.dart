@@ -10,6 +10,7 @@ import '../services/farm_service.dart';
 import '../services/message_service.dart';
 import '../services/report_service.dart';
 import '../theme.dart';
+import '../widgets/activity_status.dart';
 import '../widgets/app_feedback.dart';
 import '../widgets/report_sheet.dart';
 import 'farm_directions_screen.dart';
@@ -107,6 +108,8 @@ class _InAppMessagesScreenState extends State<InAppMessagesScreen> {
 
   final List<ChatMessage> _messages = []; 
   Timer? _poll;
+  Conversation? _latestConversation;
+  bool _polling = false;
 
   bool _loading = true;
   bool _sending = false;
@@ -153,12 +156,13 @@ class _InAppMessagesScreenState extends State<InAppMessagesScreen> {
 
   Future<void> _load() async {
     try {
-      final messages = await _api.fetchMessages(widget.conversation.id);
+      final result = await _fetchThread();
       if (!mounted) return;
       setState(() {
+        _latestConversation = result.conversation;
         _messages
           ..clear()
-          ..addAll(messages);
+          ..addAll(result.messages);
         _loading = false;
         _error = null;
       });
@@ -196,17 +200,35 @@ class _InAppMessagesScreenState extends State<InAppMessagesScreen> {
   /// costs one small indexed query. A failed poll is deliberately silent: the
   /// thread is still on screen and the next tick will catch up.
   Future<void> _pollOnce() async {
-    if (!mounted) return;
+    if (!mounted || _polling) return;
+    _polling = true;
     final lastId = _messages.isEmpty ? null : _messages.last.id;
     try {
-      final fresh = await _api.fetchMessages(widget.conversation.id,
-          after: lastId);
-      if (!mounted || fresh.isEmpty) return;
-      _addMessages(fresh);
+      final result = await _fetchThread(after: lastId);
+      if (!mounted) return;
+      if (result.conversation != null) {
+        setState(() => _latestConversation = result.conversation);
+      }
+      if (result.messages.isEmpty) return;
+      _addMessages(result.messages);
       if (_atBottom) _scrollToEnd();
     } catch (_) {
       // Offline or server hiccup — retry on the next tick.
+    } finally {
+      _polling = false;
     }
+  }
+
+  Future<({List<ChatMessage> messages, Conversation? conversation})> _fetchThread({
+    String? after,
+  }) async {
+    final api = _api;
+    final id = widget.conversation.id;
+    if (api is MessageService) return api.fetchThread(id, after: after);
+    return (
+      messages: await api.fetchMessages(id, after: after),
+      conversation: null,
+    );
   }
 
   /// Long-press on a message bubble.
@@ -529,7 +551,8 @@ class _InAppMessagesScreenState extends State<InAppMessagesScreen> {
     final green = AppColors.primaryGreen;
     final muted = AppColors.mutedGreen;
     final bg = AppColors.searchBackground;
-    final thread = widget.conversation;
+    final thread = _latestConversation ?? widget.conversation;
+    final lastSeenAt = thread.otherPartyIsActive ? thread.otherPartyLastSeenAt : null;
     final who = thread.otherPartyName?.trim();
     final name = (who == null || who.isEmpty)
         ? (thread.isSellerSide ? 'Buyer' : 'Seller')
@@ -585,6 +608,13 @@ class _InAppMessagesScreenState extends State<InAppMessagesScreen> {
                                     overflow: TextOverflow.ellipsis,
                                     style:
                                         TextStyle(color: muted, fontSize: 12),
+                                  ),
+                                ],
+                                if (lastSeenAt != null) ...[
+                                  const SizedBox(height: 2),
+                                  ActivityStatus(
+                                    lastSeenAt: lastSeenAt,
+                                    textColor: muted,
                                   ),
                                 ],
                               ],

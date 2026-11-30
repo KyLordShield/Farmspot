@@ -85,6 +85,10 @@ class UserProfileController extends Controller
                     ? ContactNumbers::backupFor($user)->orderBy('id')->pluck('mobile_number')
                     : [],
                 'photo' => $user->USR_PHOTO_PATH,
+                'last_seen_at' => $user->USR_STATUS === 'ACTIVE'
+                    && auth('sanctum')->user()?->USR_STATUS === 'ACTIVE'
+                        ? $user->last_seen_at?->toIso8601String()
+                        : null,
                 // Whether this account runs any farm at all, so the badge and
                 // the report target are decided from one place.
                 'is_seller' => $farmer !== null,

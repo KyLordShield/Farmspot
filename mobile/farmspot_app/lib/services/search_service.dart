@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../models/search_suggestions.dart';
 import '../models/user_profile.dart';
 import 'api_config.dart';
+import 'auth_service.dart';
 
 /// Buyer-facing search data that is not the plain listing feed.
 ///
@@ -54,9 +55,13 @@ class SearchService {
   static Future<UserProfile> fetchUserProfile(String userId) async {
     http.Response response;
     try {
+      final token = await AuthService.getToken();
       response = await http.get(
         Uri.parse('$baseUrl/users/$userId/profile'),
-        headers: {'Accept': 'application/json'},
+        headers: {
+          'Accept': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
       );
     } catch (_) {
       throw Exception('Could not reach the server. Check your connection.');

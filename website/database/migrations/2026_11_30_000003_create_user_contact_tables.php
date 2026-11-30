@@ -13,13 +13,15 @@ return new class extends Migration
             ? collect(Schema::getColumns('user'))->firstWhere('name', 'USR_ID')['collation']
             : null;
 
-        Schema::create('user_backup_contacts', function (Blueprint $table) use ($collation) {
-            $table->id();
-            $table->char('USR_ID', 6)->collation($collation);
-            $table->string('mobile_number', 11)->unique();
-            $table->timestamp('verified_at');
-            $table->foreign('USR_ID')->references('USR_ID')->on('user')->cascadeOnDelete();
-        });
+        if (! Schema::hasTable('user_backup_contacts')) {
+            Schema::create('user_backup_contacts', function (Blueprint $table) use ($collation) {
+                $table->id();
+                $table->char('USR_ID', 6)->collation($collation);
+                $table->string('mobile_number', 11)->unique();
+                $table->dateTime('verified_at');
+                $table->foreign('USR_ID')->references('USR_ID')->on('user')->cascadeOnDelete();
+            });
+        }
 
         Schema::create('user_contact_challenges', function (Blueprint $table) use ($collation) {
             $table->char('USR_ID', 6)->collation($collation)->primary();
@@ -27,9 +29,9 @@ return new class extends Migration
             $table->boolean('primary_change');
             $table->string('code_hash', 255);
             $table->unsignedTinyInteger('attempts')->default(0);
-            $table->timestamp('sent_at');
-            $table->timestamp('expires_at');
-            $table->timestamp('consumed_at')->nullable();
+            $table->dateTime('sent_at');
+            $table->dateTime('expires_at');
+            $table->dateTime('consumed_at')->nullable();
             $table->foreign('USR_ID')->references('USR_ID')->on('user')->cascadeOnDelete();
         });
     }
