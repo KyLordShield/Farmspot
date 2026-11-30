@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../widgets/loading_pulse.dart';
+import '../utils/crop_icons.dart';
 import 'package:flutter/material.dart';
 import '../insight_colors.dart';
 import 'search_results_screen.dart';
@@ -8,7 +9,6 @@ import 'seller/add_crop_screen.dart';
 import '../widgets/home_widgets.dart';
 import '../widgets/seller_widgets.dart';
 import '../models/insights.dart';
-import '../models/insights_sample.dart';
 import '../services/session_state.dart';
 import '../services/insights_service.dart';
 import 'home_screen.dart';
@@ -34,7 +34,6 @@ class _InsightsScreenState extends State<InsightsScreen>
     with SingleTickerProviderStateMixin {
   late Future<InsightsPayload> _payloadFuture;
   InsightsPayload? _payload;
-  bool _showSample = false;
   late final AnimationController _entrance;
 
   @override
@@ -143,7 +142,7 @@ class _InsightsScreenState extends State<InsightsScreen>
                                 ),
                               ),
                             ..._buildSections(
-                              _showSample ? insightsSample : payload,
+                              payload,
                               isSeller: SessionState.instance.isSeller,
                             ).indexed.map((item) => _enter(item.$1, item.$2)),
                           ],
@@ -200,54 +199,17 @@ class _InsightsScreenState extends State<InsightsScreen>
     required bool isSeller,
   }) {
     final data = payload.searchInterest;
-    final trending = insightRows(data, 'trending');
-    final rankings = payload.sections.where(
-      (section) => section.type == 'top_searched',
-    );
-    final hasSearches = payload.sections.any(
-      (section) => section.type == 'top_searched' && section.entries.isNotEmpty,
-    );
     return [
-      if (_showSample ||
-          data['is_demo'] == true ||
-          (isSeller ? trending.isEmpty : !hasSearches))
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Wrap(
-            spacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (_showSample || data['is_demo'] == true)
-                const Text(
-                  'Sample data',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-              if (_showSample || data['is_demo'] != true)
-                OutlinedButton(
-                  onPressed: () => setState(() => _showSample = !_showSample),
-                  child: Text(
-                    _showSample ? 'Show live insights' : 'View sample insights',
-                  ),
-                ),
-            ],
-          ),
-        ),
-      if (isSeller && data.isNotEmpty) ...[
-        _InterestPanel(
-          data: data,
-          rankings: rankings,
-          onPick: (row) => _openPrediction(row, data),
-        ),
+      if (isSeller) ...[
+        _InterestPanel(data: data, onPick: (row) => _openPrediction(row, data)),
         const SizedBox(height: 16),
       ],
-      if (!isSeller || data.isEmpty)
-        for (final section in rankings) ...[
-          _InsightListCard(key: ValueKey(section.type), section: section),
-          const SizedBox(height: 16),
-        ],
       _SeasonalTrendCard(
         trends: payload.seasonalTrends,
         month: data['month_key'] as String?,
+        onPickCrop: (crop) => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => SearchResultsScreen(query: crop)),
+        ),
       ),
       const SizedBox(height: 16),
       for (final section in payload.sections)
@@ -292,6 +254,11 @@ class _InsightsScreenState extends State<InsightsScreen>
             child: Container(
               height: 92,
               padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: InsightColors.surface,
+                border: Border.all(color: InsightColors.line),
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: const Align(
                 alignment: Alignment.centerLeft,
                 child: FractionallySizedBox(
@@ -301,11 +268,6 @@ class _InsightsScreenState extends State<InsightsScreen>
                     child: SizedBox(height: 12),
                   ),
                 ),
-              ),
-              decoration: BoxDecoration(
-                color: InsightColors.surface,
-                border: Border.all(color: InsightColors.line),
-                borderRadius: BorderRadius.circular(16),
               ),
             ),
           ),
@@ -432,12 +394,6 @@ class _InsightListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, title, description, unit) = switch (section.type) {
-      'top_searched' => (
-        Icons.search_rounded,
-        'Most searched crops',
-        'What people looked for in the last 7 days.',
-        'search',
-      ),
       'by_category' => (
         Icons.category_outlined,
         'Listings by category',
@@ -458,18 +414,16 @@ class _InsightListCard extends StatelessWidget {
       description: description,
       child: entries.isEmpty
           ? Text(
-              section.type == 'top_searched'
-                  ? 'No searches recorded in the last 7 days.'
-                  : 'No counts to show yet.',
+              'No counts to show yet.',
               style: const TextStyle(color: _insightMuted),
+            )
+          : section.type == 'by_category'
+          ? _CategoryBreakdown(
+              entries: entries.take(InsightColors.chartPalette.length).toList(),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (section.type == 'by_category') ...[
-                  _CategoryDonut(entries: entries),
-                  const SizedBox(height: 12),
-                ],
                 for (final (index, entry) in entries.indexed) ...[
                   if (index > 0)
                     const Divider(height: 1, color: InsightColors.line),
@@ -482,7 +436,6 @@ class _InsightListCard extends StatelessWidget {
                     proportion: largestCount > 0
                         ? entry.value / largestCount
                         : 0.0,
-                    showBar: section.type != 'by_category',
                   ),
                 ],
               ],
@@ -505,7 +458,6 @@ class _CountRow extends StatelessWidget {
     required this.count,
     required this.unit,
     required this.proportion,
-    required this.showBar,
   });
 
   final int rank;
@@ -513,7 +465,6 @@ class _CountRow extends StatelessWidget {
   final int count;
   final String unit;
   final double proportion;
-  final bool showBar;
 
   @override
   Widget build(BuildContext context) {
@@ -532,17 +483,7 @@ class _CountRow extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              if (showBar)
-                Text('$rank', style: const TextStyle(color: _insightMuted))
-              else
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _categoryColors[(rank - 1) % _categoryColors.length],
-                  ),
-                ),
+              Text('$rank', style: const TextStyle(color: _insightMuted)),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -567,18 +508,16 @@ class _CountRow extends StatelessWidget {
               ),
             ],
           ),
-          if (showBar) ...[
-            const SizedBox(height: 7),
-            ExcludeSemantics(
-              child: LinearProgressIndicator(
-                value: proportion.clamp(0.0, 1.0).toDouble(),
-                minHeight: 7,
-                color: InsightColors.green,
-                backgroundColor: InsightColors.tint,
-                borderRadius: BorderRadius.circular(8),
-              ),
+          const SizedBox(height: 7),
+          ExcludeSemantics(
+            child: LinearProgressIndicator(
+              value: proportion.clamp(0.0, 1.0).toDouble(),
+              minHeight: 7,
+              color: InsightColors.green,
+              backgroundColor: InsightColors.tint,
+              borderRadius: BorderRadius.circular(8),
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -586,10 +525,15 @@ class _CountRow extends StatelessWidget {
 }
 
 class _SeasonalTrendCard extends StatefulWidget {
-  const _SeasonalTrendCard({required this.trends, this.month});
+  const _SeasonalTrendCard({
+    required this.trends,
+    this.month,
+    required this.onPickCrop,
+  });
 
   final List<SeasonalTrend> trends;
   final String? month;
+  final ValueChanged<String> onPickCrop;
 
   @override
   State<_SeasonalTrendCard> createState() => _SeasonalTrendCardState();
@@ -632,8 +576,9 @@ class _SeasonalTrendCardState extends State<_SeasonalTrendCard> {
         .toList();
     final crops = {
       for (final trend in matching)
-        for (final crop in trend.crops) _displayLabel(crop),
-    }.toList();
+        for (final crop in trend.crops)
+          if (crop.trim().isNotEmpty) _displayLabel(crop): crop.trim(),
+    };
     return _InsightCard(
       icon: Icons.calendar_month_outlined,
       title: 'Seasonal outlook',
@@ -650,6 +595,7 @@ class _SeasonalTrendCardState extends State<_SeasonalTrendCard> {
               title: 'Common harvests in ${months[month - 1]}',
               crops: crops,
               empty: 'No harvest records for this month.',
+              onPickCrop: widget.onPickCrop,
             ),
           ),
           const SizedBox(height: 8),
@@ -702,10 +648,12 @@ class _CropResults extends StatelessWidget {
     required this.title,
     required this.crops,
     required this.empty,
+    required this.onPickCrop,
   });
 
   final String title;
-  final List<String> crops;
+  final Map<String, String> crops;
+  final ValueChanged<String> onPickCrop;
   final String empty;
 
   @override
@@ -730,19 +678,24 @@ class _CropResults extends StatelessWidget {
           else
             _CardGrid(
               children: [
-                for (final crop in crops)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: InsightColors.tint,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      crop,
-                      style: const TextStyle(
-                        color: InsightColors.deep,
-                        fontWeight: FontWeight.w700,
+                for (final crop in crops.entries)
+                  FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: InsightColors.tint,
+                      foregroundColor: InsightColors.olive,
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.all(12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
+                    ),
+                    onPressed: () => onPickCrop(crop.value),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(crop.key)),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.chevron_right, size: 18),
+                      ],
                     ),
                   ),
               ],
@@ -864,21 +817,25 @@ class _ErrorRetry extends StatelessWidget {
 }
 
 class _InterestPanel extends StatelessWidget {
-  const _InterestPanel({
-    required this.data,
-    required this.rankings,
-    required this.onPick,
-  });
+  const _InterestPanel({required this.data, required this.onPick});
 
   final Map<String, dynamic> data;
-  final Iterable<InsightSection> rankings;
   final ValueChanged<Map<String, dynamic>> onPick;
 
   @override
   Widget build(BuildContext context) {
-    final predictions = insightRows(data, 'predictions');
-    final trending = insightRows(data, 'trending');
+    final predictions = insightRows(
+      data,
+      'predictions',
+    ).take(InsightColors.chartPalette.length).toList();
+    final trending = data['is_demo'] == true
+        ? const <Map<String, dynamic>>[]
+        : insightRows(data, 'trending');
     final month = data['month'] ?? 'this month';
+    final weekLabels =
+        ((data['week_ranges'] ?? data['week_labels']) as List? ?? const [])
+            .cast<String>();
+    final latestWeek = weekLabels.length >= 3 ? weekLabels[2] : null;
     final updated = DateTime.tryParse(data['updated_at'] as String? ?? '');
     final elapsed = updated == null ? null : DateTime.now().difference(updated);
     final age = elapsed == null
@@ -903,131 +860,45 @@ class _InterestPanel extends StatelessWidget {
         _InsightCard(
           icon: Icons.bar_chart_rounded,
           title: 'Weekly crop demand',
-          description: 'People searching each crop in the last two full weeks',
+          description: latestWeek == null || data['is_demo'] == true
+              ? 'Top crops searched in the latest full week'
+              : 'Top crops searched · $latestWeek',
           child: trending.isEmpty
-              ? const Text('No weekly searches to show yet.')
-              : _WeeklyComparison(
-                  entries: trending,
-                  weekLabels:
-                      ((data['week_ranges'] ?? data['week_labels']) as List? ??
-                              const [])
-                          .cast<String>(),
-                ),
+              ? const Text(
+                  'No crop searches recorded for the latest full week.',
+                )
+              : _WeeklyPodium(entries: trending),
         ),
-        for (final section in rankings) ...[
-          const SizedBox(height: 16),
-          _InsightListCard(key: ValueKey(section.type), section: section),
-        ],
         const SizedBox(height: 16),
         _InsightCard(
-          icon: Icons.trending_up_rounded,
+          icon: Icons.pie_chart_rounded,
           title: 'Predicted for this month',
           description: 'Search outlook for $month',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (predictions.isEmpty)
-                const Text(
+          child: predictions.isEmpty
+              ? const Text(
                   'Not enough data to estimate what people may search for this month.',
                 )
-              else
-                for (final row in predictions)
-                  _PredictionTile(
-                    key: ValueKey<String>(row['crop'] as String),
-                    row: row,
-                    onTap: () => onPick(row),
-                  ),
-            ],
-          ),
+              : _PredictionDonut(
+                  rows: predictions,
+                  month: month.toString(),
+                  onPick: onPick,
+                ),
         ),
-        if (insightRows(data, 'forecast').isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _SearchForecast(months: insightRows(data, 'forecast')),
-        ],
       ],
     );
   }
 }
 
-class _SearchForecast extends StatefulWidget {
-  const _SearchForecast({required this.months});
-
-  final List<Map<String, dynamic>> months;
-
-  @override
-  State<_SearchForecast> createState() => _SearchForecastState();
-}
-
-class _SearchForecastState extends State<_SearchForecast> {
-  String? _selectedMonth;
-
-  @override
-  Widget build(BuildContext context) {
-    final month = widget.months.firstWhere(
-      (entry) => entry['month_key'] == _selectedMonth,
-      orElse: () => widget.months.first,
-    );
-    final crops = insightRows(month, 'crops');
-
-    return _InsightCard(
-      icon: Icons.calendar_month_outlined,
-      title: 'Search forecast',
-      description: 'Next three months',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 200),
-            child: _CropResults(
-              key: ValueKey(month['month_key']),
-              title: month['month'] as String,
-              crops: [
-                for (final crop in crops) _displayLabel(crop['crop'] as String),
-              ],
-              empty: 'Too few past searches to forecast this month yet.',
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final entry in widget.months)
-                ChoiceChip(
-                  label: Text(
-                    (entry['month'] as String).characters.take(3).join(),
-                    semanticsLabel: entry['month'] as String,
-                  ),
-                  showCheckmark: false,
-                  selectedColor: InsightColors.tint,
-                  backgroundColor: InsightColors.canvas,
-                  selected: entry == month,
-                  materialTapTargetSize: MaterialTapTargetSize.padded,
-                  onSelected: (_) => setState(() {
-                    _selectedMonth = entry['month_key'] as String;
-                  }),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _CardGrid extends StatelessWidget {
-  const _CardGrid({required this.children, this.minWidth = 290});
+  const _CardGrid({required this.children});
   final List<Widget> children;
-  final double minWidth;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final sideBySide =
           children.length > 1 &&
-          constraints.maxWidth >= minWidth &&
+          constraints.maxWidth >= 290 &&
           MediaQuery.textScalerOf(context).scale(16) <= 21;
       final width = sideBySide
           ? (constraints.maxWidth - 10) / 2
@@ -1041,266 +912,6 @@ class _CardGrid extends StatelessWidget {
       );
     },
   );
-}
-
-class _WeeklyComparison extends StatefulWidget {
-  const _WeeklyComparison({required this.entries, required this.weekLabels});
-  final List<Map<String, dynamic>> entries;
-  final List<String> weekLabels;
-
-  @override
-  State<_WeeklyComparison> createState() => _WeeklyComparisonState();
-}
-
-class _WeeklyComparisonState extends State<_WeeklyComparison> {
-  bool _showAll = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final format = MaterialLocalizations.of(context).formatDecimal;
-    final entries = widget.entries;
-    final weekLabels = widget.weekLabels;
-    final dated = weekLabels.length >= 3;
-    final earlier = dated ? weekLabels[1] : 'Earlier week';
-    final latest = dated ? weekLabels[2] : 'Latest week';
-    final values = [
-      for (final entry in entries)
-        (
-          crop: _displayLabel(entry['crop'] as String),
-          previous: (entry['count'] as int) - (entry['change'] as int),
-          current: entry['count'] as int,
-        ),
-    ];
-    final maximum = values.fold(1, (peak, row) {
-      final largest = row.previous > row.current ? row.previous : row.current;
-      return largest > peak ? largest : peak;
-    });
-    final visible = _showAll ? values : values.take(4).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 16,
-          runSpacing: 6,
-          children: [
-            _WeekLegend(label: earlier, color: InsightColors.comparison),
-            _WeekLegend(label: latest, color: InsightColors.green),
-          ],
-        ),
-        const SizedBox(height: 14),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final fittingWidth = constraints.maxWidth / visible.length;
-            final minWidth = MediaQuery.textScalerOf(context).scale(70);
-            final groupWidth = fittingWidth > minWidth
-                ? fittingWidth
-                : minWidth;
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final row in visible)
-                    SizedBox(
-                      width: groupWidth,
-                      child: Semantics(
-                        label:
-                            '${row.crop}, $earlier ${format(row.previous)}, '
-                            '$latest ${format(row.current)}',
-                        child: ExcludeSemantics(
-                          child: _WeeklyCropBars(
-                            key: ValueKey('weekly-${row.crop}'),
-                            crop: row.crop,
-                            previous: row.previous,
-                            current: row.current,
-                            maximum: maximum,
-                            previousLabel: format(row.previous),
-                            currentLabel: format(row.current),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-        if (entries.length > 4)
-          TextButton(
-            onPressed: () => setState(() => _showAll = !_showAll),
-            child: Text(
-              _showAll
-                  ? 'Show fewer crops'
-                  : 'Show all ${entries.length} crops',
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _WeekLegend extends StatelessWidget {
-  const _WeekLegend({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 9,
-        height: 9,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(3),
-        ),
-      ),
-      const SizedBox(width: 6),
-      Flexible(
-        child: Text(
-          label,
-          style: const TextStyle(color: InsightColors.muted, fontSize: 12),
-        ),
-      ),
-    ],
-  );
-}
-
-class _WeeklyCropBars extends StatelessWidget {
-  const _WeeklyCropBars({
-    super.key,
-    required this.crop,
-    required this.previous,
-    required this.current,
-    required this.maximum,
-    required this.previousLabel,
-    required this.currentLabel,
-  });
-
-  final String crop;
-  final int previous;
-  final int current;
-  final int maximum;
-  final String previousLabel;
-  final String currentLabel;
-  static const _plotHeight = 156.0;
-
-  Widget _bar(int value, Color color) => Container(
-    width: 18,
-    height: (value / maximum).clamp(0.0, 1.0).toDouble() * (_plotHeight - 2),
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      SizedBox(
-        height: _plotHeight,
-        child: Stack(
-          children: [
-            const Positioned.fill(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Divider(height: 1, color: InsightColors.line),
-                  Divider(height: 1, color: InsightColors.line),
-                  Divider(height: 1, color: InsightColors.line),
-                ],
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: _bar(previous, InsightColors.comparison),
-                  ),
-                ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: _bar(current, InsightColors.green),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 4),
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              previousLabel,
-              textAlign: TextAlign.center,
-              style: _axisText,
-            ),
-          ),
-          Expanded(
-            child: Text(
-              currentLabel,
-              textAlign: TextAlign.center,
-              style: _axisText,
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(
-          crop,
-          textAlign: TextAlign.center,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-    ],
-  );
-}
-
-class _PredictionTile extends StatelessWidget {
-  const _PredictionTile({super.key, required this.row, required this.onTap});
-
-  final Map<String, dynamic> row;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scores = row['scores'] as Map;
-    final change = (scores['trend'] as num).toDouble();
-    final arrow = change > 0.000001
-        ? Icons.arrow_upward
-        : change < -0.000001
-        ? Icons.arrow_downward
-        : Icons.remove;
-    final trend = change > 0.000001
-        ? 'Rising'
-        : change < -0.000001
-        ? 'Falling'
-        : 'Steady';
-    return Material(
-      type: MaterialType.transparency,
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(arrow, color: InsightColors.green, size: 20),
-        title: Text(
-          _displayLabel(row['crop'] as String),
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text(trend),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onTap,
-      ),
-    );
-  }
 }
 
 String _predictionExplanation(Object? confidence) => switch (confidence) {

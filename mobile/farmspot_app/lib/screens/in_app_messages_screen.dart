@@ -102,10 +102,10 @@ class _InAppMessagesScreenState extends State<InAppMessagesScreen> {
   /// How often to ask the server for anything new while the chat is open.
   static const Duration pollInterval = Duration(seconds: 4);
 
-  final TextEditingController _input = TextEditingController();
+  final TextEditingController _input = TextEditingController();  // input text 
   final ScrollController _scroll = ScrollController();
 
-  final List<ChatMessage> _messages = [];
+  final List<ChatMessage> _messages = []; 
   Timer? _poll;
 
   bool _loading = true;

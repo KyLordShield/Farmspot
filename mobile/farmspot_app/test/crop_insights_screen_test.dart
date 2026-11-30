@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:farmspot_app/insight_colors.dart';
 import 'package:farmspot_app/models/insights.dart';
 import 'package:farmspot_app/screens/insights_screen.dart';
+import 'package:farmspot_app/screens/search_results_screen.dart';
 import 'package:farmspot_app/services/session_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,16 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   setUp(() => SessionState.instance.debugSetUser({'USR_IS_SELLER': 1}));
   tearDown(() => SessionState.instance.debugSetUser(null));
+
+  test('the shared chart palette uses the five Coolors swatches', () {
+    expect(InsightColors.chartPalette, [
+      const Color(0xFFA8D5E2),
+      const Color(0xFFF9A620),
+      const Color(0xFFFFD449),
+      const Color(0xFF548C2F),
+      const Color(0xFF104911),
+    ]);
+  });
 
   const empty = InsightsPayload(
     sections: [],
@@ -63,18 +75,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final popular = find.text('Most searched crops');
-    await tester.scrollUntilVisible(popular, 130);
-    expect(popular, findsOneWidget);
-    await tester.scrollUntilVisible(find.text('5 searches'), 130);
-    expect(
-      tester
-          .widgetList<LinearProgressIndicator>(
-            find.byType(LinearProgressIndicator),
-          )
-          .map((bar) => bar.value),
-      [1.0, 0.25],
-    );
+    expect(find.text('Seasonal outlook'), findsOneWidget);
+    expect(find.text('Most searched crops'), findsNothing);
     expect(find.byKey(const ValueKey('by_category')), findsNothing);
     expect(find.text('Predicted for this month'), findsNothing);
   });
@@ -90,6 +92,10 @@ void main() {
     await tester.scrollUntilVisible(find.text('Predicted for this month'), 130);
     expect(find.text('Predicted for this month'), findsOneWidget);
     expect(find.textContaining('Not enough data'), findsOneWidget);
+    expect(
+      find.text('No crop searches recorded for the latest full week.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('weekly chart keeps the exact totals readable with large text', (
@@ -105,6 +111,7 @@ void main() {
             {'crop': 'Tomato', 'count': 12, 'change': 7},
             {'crop': 'Long green beans', 'count': 4, 'change': -2},
             {'crop': 'Squash', 'count': 9, 'change': 9},
+            {'crop': 'Carrot', 'count': 2, 'change': 1},
           ],
         },
       ),
@@ -117,35 +124,65 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Weekly crop demand'), findsOneWidget);
-    expect(find.text('Earlier week'), findsOneWidget);
-    expect(find.text('Latest week'), findsOneWidget);
     final tomato = find.byKey(const ValueKey('weekly-Tomato'));
+    final squash = find.byKey(const ValueKey('weekly-Squash'));
+    final beans = find.byKey(const ValueKey('weekly-Long green beans'));
     expect(
-      find.descendant(of: tomato, matching: find.text('5')),
-      findsOneWidget,
+      tester
+          .widget<Text>(find.byKey(const ValueKey('weekly-count-Tomato')))
+          .data,
+      '12',
     );
     expect(
-      find.descendant(of: tomato, matching: find.text('12')),
-      findsOneWidget,
+      tester
+          .widget<Text>(find.byKey(const ValueKey('weekly-count-Squash')))
+          .data,
+      '9',
     );
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('weekly-count-Long green beans')),
+          )
+          .data,
+      '4',
+    );
+    // The most demand sits in the centre, second on the left, third right.
+    expect(find.byKey(const ValueKey('weekly-Carrot')), findsNothing);
+    final tomatoX = tester.getCenter(tomato).dx;
+    expect(tester.getCenter(squash).dx, lessThan(tomatoX));
+    expect(tomatoX, lessThan(tester.getCenter(beans).dx));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('empty live data can be previewed with labeled sample data', (
+  testWidgets('keeps open podium positions visible with one live crop', (
     tester,
   ) async {
-    await open(tester, () async => empty);
+    await open(
+      tester,
+      () async => const InsightsPayload(
+        sections: [],
+        seasonalTrends: [],
+        searchInterest: {
+          'trending': [
+            {'crop': 'Tomato', 'count': 2, 'change': -6},
+          ],
+        },
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View sample insights'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sample data'), findsOneWidget);
-    expect(find.byKey(const ValueKey('weekly-Tomato')), findsOneWidget);
-    expect(find.byKey(const ValueKey('weekly-Cabbage')), findsOneWidget);
-    expect(find.text('People who searched last full week'), findsNothing);
-    await tester.tap(find.text('Show live insights'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sample data'), findsNothing);
-    expect(find.text('View sample insights'), findsOneWidget);
+    expect(find.text('Show sample podium'), findsNothing);
+    expect(find.text('View sample insights'), findsNothing);
+    expect(find.byKey(const ValueKey('weekly-Cabbage')), findsNothing);
+    final center = find.byKey(const ValueKey('weekly-Tomato'));
+    final left = find.byKey(const ValueKey('weekly-empty-2'));
+    final right = find.byKey(const ValueKey('weekly-empty-3'));
+    expect(tester.getCenter(left).dx, lessThan(tester.getCenter(center).dx));
+    expect(
+      tester.getCenter(right).dx,
+      greaterThan(tester.getCenter(center).dx),
+    );
+    expect(find.text('No crop ranked'), findsNWidgets(2));
   });
 
   testWidgets('shows a friendly error and retries', (tester) async {
@@ -212,44 +249,40 @@ void main() {
     expect(evidence, findsOneWidget);
   });
 
-  testWidgets('switches forecast months and explains missing history', (
-    tester,
-  ) async {
+  testWidgets('opens listings for the selected seasonal crop', (tester) async {
     await open(
       tester,
       () async => const InsightsPayload(
         sections: [],
-        seasonalTrends: [],
+        seasonalTrends: [
+          SeasonalTrend(
+            period: '2026-11',
+            title: 'November',
+            crops: ['cabbage'],
+          ),
+        ],
         searchInterest: {
+          'month_key': '2026-11',
           'forecast': [
-            {
-              'month_key': '2026-12',
-              'month': 'December 2026',
-              'based_on': ['Dec 2025', 'Dec 2024'],
-              'crops': [
-                {'crop': 'Tomato'},
-              ],
-            },
-            {
-              'month_key': '2027-01',
-              'month': 'January 2027',
-              'based_on': [],
-              'crops': [],
-            },
+            {'month': 'December 2026'},
           ],
         },
       ),
     );
     await tester.pumpAndSettle();
-    final january = find.widgetWithText(ChoiceChip, 'Jan');
-    await tester.scrollUntilVisible(january, 120);
-    await Scrollable.ensureVisible(tester.element(january), alignment: .1);
+    final cabbage = find.widgetWithText(FilledButton, 'Cabbage');
+    await tester.scrollUntilVisible(cabbage, 120);
+    expect(find.text('Search forecast'), findsNothing);
+    await Scrollable.ensureVisible(tester.element(cabbage), alignment: .5);
     await tester.pumpAndSettle();
-    expect(find.text('Tomato'), findsOneWidget);
-    await tester.tap(january.hitTestable());
-    await tester.pumpAndSettle();
-    expect(find.text('Tomato'), findsNothing);
-    expect(find.textContaining('Too few past searches'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    await tester.tap(cabbage.hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester
+          .widget<SearchResultsScreen>(find.byType(SearchResultsScreen))
+          .query,
+      'cabbage',
+    );
   });
 }
