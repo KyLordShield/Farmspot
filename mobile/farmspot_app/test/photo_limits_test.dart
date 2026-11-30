@@ -256,6 +256,7 @@ void main() {
     (tester) async {
       var captures = 0;
       var scans = 0;
+      var harvestCalls = 0;
       final attempts = List.generate(5, (_) => Completer<List<DetectedCrop>>());
       await tester.pumpWidget(
         MaterialApp(
@@ -267,6 +268,10 @@ void main() {
             selectPhotos: (_) async => [photo(++captures)],
             moderatePhotos: (_, photos) async => photos,
             detectCrops: (_) => attempts[scans++].future,
+            estimateHarvest: (_, _) async {
+              harvestCalls++;
+              return {};
+            },
           ),
         ),
       );
@@ -287,6 +292,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(captures, 5);
+      expect(harvestCalls, 0);
       expect(find.text('Tomato'), findsOneWidget);
       final name = tester.widget<TextField>(find.byType(TextField).first);
       expect(name.readOnly, isTrue);
@@ -300,6 +306,134 @@ void main() {
       );
     },
   );
+
+  for (final manualCropChoice in [false, true]) {
+    testWidgets(
+      'upcoming harvest uses the same photo after ${manualCropChoice ? 'manual crop selection' : 'YOLO detects tomato'}',
+      (tester) async {
+        final selectedPhoto = photo(1);
+        final estimate = Completer<Map<String, dynamic>>();
+        final today = DateUtils.dateOnly(DateTime.now());
+        final expectedDate = DateUtils.addDaysToDate(today, 12);
+        String date(int days) => DateUtils.addDaysToDate(
+          today,
+          days,
+        ).toIso8601String().split('T').first;
+        var harvestCalls = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AddCropScreen(
+              isFirstCrop: true,
+              farmId: 'FARM01',
+              openCameraOnStart: true,
+              loadCategories: () async => [],
+              selectPhotos: (_) async => [selectedPhoto],
+              moderatePhotos: (_, photos) async => photos,
+              detectCrops: (_) async => manualCropChoice
+                  ? []
+                  : [DetectedCrop(name: 'kamatis', confidence: 0.9)],
+              estimateHarvest: (image, crop) {
+                expect(image, same(selectedPhoto));
+                expect(crop, 'tomato');
+                harvestCalls++;
+                return estimate.future;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Soon to Harvest'));
+        if (manualCropChoice) {
+          await tester.pumpAndSettle();
+          expect(harvestCalls, 0);
+          await tester.tap(find.text('Tomato'));
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(harvestCalls, 1);
+        expect(
+          find.text('Estimating harvest from your photo…'),
+          findsOneWidget,
+        );
+
+        estimate.complete({'predicted_harvest_date': date(12)});
+        await tester.pumpAndSettle();
+        final dateTile = find.text('Tap to change the date');
+        await tester.scrollUntilVisible(
+          dateTile.hitTestable(),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('EXPECTED HARVEST DATE'), findsOneWidget);
+        expect(find.textContaining('AI harvest window'), findsNothing);
+        expect(find.text('Retry photo estimate'), findsNothing);
+        expect(find.text('Suggest from transplant date'), findsNothing);
+        await tester.tap(dateTile);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<DatePickerDialog>(find.byType(DatePickerDialog))
+              .initialDate,
+          expectedDate,
+        );
+        final newDate = DateUtils.addDaysToDate(expectedDate, -1);
+        final picker = find.byType(DatePickerDialog);
+        if (expectedDate.month != newDate.month) {
+          await tester.tap(find.byTooltip('Previous month'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(
+          find
+              .descendant(of: picker, matching: find.text('${newDate.day}'))
+              .hitTestable()
+              .first,
+        );
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(dateTile);
+        await tester.pumpAndSettle();
+        await tester.tap(dateTile);
+        await tester.pumpAndSettle();
+        expect(tester.widget<DatePickerDialog>(picker).initialDate, newDate);
+      },
+    );
+  }
+
+  testWidgets('unclear upcoming photo leaves the harvest date editable', (
+    tester,
+  ) async {
+    final selectedPhoto = photo(1);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AddCropScreen(
+          isFirstCrop: true,
+          farmId: 'FARM01',
+          openCameraOnStart: true,
+          loadCategories: () async => [],
+          selectPhotos: (_) async => [selectedPhoto],
+          moderatePhotos: (_, photos) async => photos,
+          detectCrops: (_) async => [
+            DetectedCrop(name: 'bok_choy', confidence: 0.9),
+          ],
+          estimateHarvest: (_, _) async => {'predicted_harvest_date': null},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Soon to Harvest'));
+    await tester.pumpAndSettle();
+    final pickDate = find.text('Pick a date');
+    await tester.scrollUntilVisible(
+      pickDate,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('EXPECTED HARVEST DATE'), findsOneWidget);
+    expect(find.textContaining('AI harvest window'), findsNothing);
+    await tester.tap(pickDate);
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+  });
 
   testWidgets(
     'upcoming crop can use the photo and select Potato after two misses',
@@ -321,6 +455,9 @@ void main() {
             selectPhotos: (_) async => [photo(++captures)],
             moderatePhotos: (_, photos) async => photos,
             detectCrops: (_) async => [],
+            estimateHarvest: (_, _) async {
+              fail('Potato must stay outside the Gemini harvest allowlist.');
+            },
           ),
         ),
       );
