@@ -462,13 +462,9 @@ class AuthService {
     }
   }
 
-  static Future<String?> requestEmailChange({
-    required String email,
-    required String password,
-  }) async {
+  static Future<String?> requestEmailChange({required String email}) async {
     final result = await _emailChange('code', {
       'new_email': email.trim(),
-      'current_password': password,
     });
     return result.error;
   }

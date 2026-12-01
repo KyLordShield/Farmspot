@@ -14,7 +14,6 @@ class ChangeEmailScreen extends StatefulWidget {
 
 class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
   late final _email = TextEditingController(text: widget.initialEmail);
-  final _password = TextEditingController();
   final _code = TextEditingController();
   String? _pendingEmail;
   String? _error;
@@ -23,7 +22,6 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
   @override
   void dispose() {
     _email.dispose();
-    _password.dispose();
     _code.dispose();
     super.dispose();
   }
@@ -31,8 +29,8 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
   Future<void> _submit() async {
     final pendingEmail = _pendingEmail;
     final email = _email.text.trim();
-    if (pendingEmail == null && (email.isEmpty || _password.text.isEmpty)) {
-      setState(() => _error = 'Enter your new email and current password.');
+    if (pendingEmail == null && email.isEmpty) {
+      setState(() => _error = 'Enter your new email.');
       return;
     }
     if (pendingEmail != null && _code.text.length != 6) {
@@ -45,18 +43,12 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
     });
 
     if (pendingEmail == null) {
-      final error = await AuthService.requestEmailChange(
-        email: email,
-        password: _password.text,
-      );
+      final error = await AuthService.requestEmailChange(email: email);
       if (!mounted) return;
       setState(() {
         _busy = false;
         _error = error;
-        if (error == null) {
-          _pendingEmail = email;
-          _password.clear();
-        }
+        if (error == null) _pendingEmail = email;
       });
       return;
     }
@@ -85,29 +77,19 @@ class _ChangeEmailScreenState extends State<ChangeEmailScreen> {
           children: [
             Text(
               pendingEmail == null
-                  ? 'Confirm your current password. We’ll send a verification code to your new email.'
+                  ? 'We’ll send a verification code to your new email.'
                   : 'Enter the code sent to $pendingEmail. It expires after 10 minutes.',
             ),
             const SizedBox(height: 16),
-            if (pendingEmail == null) ...[
+            if (pendingEmail == null)
               TextField(
                 controller: _email,
                 enabled: !_busy,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 decoration: const InputDecoration(labelText: 'New email'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _password,
-                enabled: !_busy,
-                obscureText: true,
-                autofillHints: const [AutofillHints.password],
-                decoration: const InputDecoration(
-                  labelText: 'Current password',
-                ),
-              ),
-            ] else
+              )
+            else
               TextField(
                 controller: _code,
                 enabled: !_busy,

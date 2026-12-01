@@ -10,7 +10,6 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -22,12 +21,8 @@ class EmailChangeController extends Controller
         $user = $this->account($request);
         $data = $request->validate([
             'new_email' => ['required', 'string', 'email', 'max:200'],
-            'current_password' => ['required', 'string'],
         ]);
         $email = $data['new_email'];
-        if (! Hash::check($data['current_password'], $user->getAuthPassword())) {
-            throw ValidationException::withMessages(['current_password' => 'The current password is incorrect.']);
-        }
         if (strcasecmp($email, $user->USR_EMAIL) === 0 || User::where('USR_EMAIL', $email)->exists()) {
             throw ValidationException::withMessages(['new_email' => 'Enter a different email address that is available.']);
         }

@@ -29,6 +29,7 @@ class PasswordUpdateTest extends TestCase
             foreach (['USR_NAME', 'USR_EMAIL', 'USR_PASSWORD', 'USR_ROLE', 'USR_STATUS'] as $field) $t->string($field);
             $t->string('USR_MOBILE_NUMBER')->nullable();
         });
+        (require database_path('migrations/2026_11_30_000003_create_user_contact_tables.php'))->up();
         Notification::fake();
         Http::preventStrayRequests();
         $this->admin = User::create(['USR_ID' => 'ADMIN1', 'USR_NAME' => 'Profile Admin',

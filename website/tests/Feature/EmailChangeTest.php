@@ -31,6 +31,7 @@ class EmailChangeTest extends TestCase
             $table->string('USR_PASSWORD');
             $table->string('USR_ROLE');
             $table->string('USR_STATUS');
+            $table->timestamp('last_seen_at')->nullable();
         });
         Schema::create('password_reset_code', function (Blueprint $table) {
             $table->string('USR_ID')->primary();
@@ -44,11 +45,7 @@ class EmailChangeTest extends TestCase
         $user = $this->account('GENERAL_USER');
         DB::table('password_reset_code')->insert(['USR_ID' => $user->getKey()]);
         Sanctum::actingAs($user);
-        $payload = ['new_email' => 'new@example.test', 'current_password' => 'wrong'];
-        $this->postJson('/api/user/email/code', $payload)->assertJsonValidationErrors('current_password');
-        Notification::assertNothingSent();
-
-        $payload['current_password'] = 'current-password';
+        $payload = ['new_email' => 'new@example.test'];
         $this->postJson('/api/user/email/code', $payload)->assertOk();
         $message = Notification::sent(new AnonymousNotifiable, EmailChangeMail::class)->sole();
         Notification::assertSentOnDemand(EmailChangeMail::class, fn ($mail, $channels, $recipient) =>
@@ -76,7 +73,7 @@ class EmailChangeTest extends TestCase
             'admin_mfa.last_seen' => now()->timestamp,
         ]);
         $this->post('/profile/email/code', [
-            'new_email' => 'new@example.test', 'current_password' => 'current-password',
+            'new_email' => 'new@example.test',
         ])->assertRedirect('/profile')->assertSessionHasNoErrors();
 
         $message = Notification::sent($user, EmailChangeMail::class)->sole();

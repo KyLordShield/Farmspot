@@ -200,10 +200,12 @@ class _InsightsScreenState extends State<InsightsScreen>
   }) {
     final data = payload.searchInterest;
     return [
-      if (isSeller) ...[
-        _InterestPanel(data: data, onPick: (row) => _openPrediction(row, data)),
-        const SizedBox(height: 16),
-      ],
+      _InterestPanel(
+        data: data,
+        showPredictions: isSeller,
+        onPick: (row) => _openPrediction(row, data),
+      ),
+      const SizedBox(height: 16),
       _SeasonalTrendCard(
         trends: payload.seasonalTrends,
         month: data['month_key'] as String?,
@@ -817,9 +819,14 @@ class _ErrorRetry extends StatelessWidget {
 }
 
 class _InterestPanel extends StatelessWidget {
-  const _InterestPanel({required this.data, required this.onPick});
+  const _InterestPanel({
+    required this.data,
+    required this.showPredictions,
+    required this.onPick,
+  });
 
   final Map<String, dynamic> data;
+  final bool showPredictions;
   final ValueChanged<Map<String, dynamic>> onPick;
 
   @override
@@ -869,21 +876,23 @@ class _InterestPanel extends StatelessWidget {
                 )
               : _WeeklyPodium(entries: trending),
         ),
-        const SizedBox(height: 16),
-        _InsightCard(
-          icon: Icons.pie_chart_rounded,
-          title: 'Predicted for this month',
-          description: 'Search outlook for $month',
-          child: predictions.isEmpty
-              ? const Text(
-                  'Not enough data to estimate what people may search for this month.',
-                )
-              : _PredictionDonut(
-                  rows: predictions,
-                  month: month.toString(),
-                  onPick: onPick,
-                ),
-        ),
+        if (showPredictions) ...[
+          const SizedBox(height: 16),
+          _InsightCard(
+            icon: Icons.pie_chart_rounded,
+            title: 'Predicted for this month',
+            description: 'Search outlook for $month',
+            child: predictions.isEmpty
+                ? const Text(
+                    'Not enough data to estimate what people may search for this month.',
+                  )
+                : _PredictionDonut(
+                    rows: predictions,
+                    month: month.toString(),
+                    onPick: onPick,
+                  ),
+          ),
+        ],
       ],
     );
   }

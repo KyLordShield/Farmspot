@@ -40,7 +40,7 @@
     <section class="panel form-card">
         <div class="panel-header"><h2 class="panel-title">Change email</h2></div>
         <div class="panel-body">
-            <p class="text-muted">Confirm your current password and verify a code sent to your new email. You can do this even if you’ve lost access to your old inbox.</p>
+            <p class="text-muted">Enter your new email and verify the code sent to that address.</p>
             @if(session('status') === 'email-changed')
                 <div class="alert alert-success" role="status">Email updated. Use your new email the next time you sign in.</div>
             @endif
@@ -61,11 +61,6 @@
                         <label for="new-profile-email" class="form-label">Email</label>
                         <input id="new-profile-email" name="new_email" type="email" class="form-control @error('new_email') is-invalid @enderror" value="{{ old('new_email', session('pending_profile_email', $user->USR_EMAIL)) }}" autocomplete="email" maxlength="200" required>
                         @error('new_email')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                    </div>
-                    <div class="col-md-6">
-                        <label for="email-change-password" class="form-label">Current password</label>
-                        <input id="email-change-password" name="current_password" type="password" class="form-control @error('current_password') is-invalid @enderror" autocomplete="current-password" required>
-                        @error('current_password')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                 </div>
                 <button class="btn btn-farm" type="submit">{{ session('pending_profile_email') ? 'Send a new code' : 'Send verification code' }}</button>

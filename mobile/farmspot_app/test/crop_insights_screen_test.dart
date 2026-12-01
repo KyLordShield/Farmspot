@@ -71,10 +71,23 @@ void main() {
           ),
         ],
         seasonalTrends: [],
-        searchInterest: {'month': 'November', 'month_key': '2026-11'},
+        searchInterest: {
+          'month': 'November',
+          'month_key': '2026-11',
+          'trending': [
+            {'crop': 'Tomato', 'count': 12, 'change': 7},
+          ],
+        },
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Weekly crop demand'), findsOneWidget);
+    expect(find.byKey(const ValueKey('weekly-count-Tomato')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Seasonal outlook'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Seasonal outlook'), findsOneWidget);
     expect(find.text('Most searched crops'), findsNothing);
     expect(find.byKey(const ValueKey('by_category')), findsNothing);
