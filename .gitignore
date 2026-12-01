@@ -84,6 +84,7 @@ apk/
 
 # Local generated documents, recordings, previews, and database preparation files.
 /output/
+*.docx
 
 # Local explainer video project, narration models, and render assets.
 /farmspot-video/
